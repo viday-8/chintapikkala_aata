@@ -55,8 +55,10 @@ export interface RematchView {
 
 export type ServerMessage =
   | { type: 'welcome'; roomId: string; seat: number; token: string }
-  | { type: 'state'; state: GameState; claimedSeats: number[]; waitingFor: number[]; lobby?: LobbyView; rematch?: RematchView; serverNow?: number }
+  | { type: 'state'; state: GameState; claimedSeats: number[]; waitingFor: number[]; lobby?: LobbyView; rematch?: RematchView; serverNow?: number; offlineSeats?: number[]; stalled?: boolean }
   | { type: 'error'; message: string }
+  /** The room is closing (nobody was playing). The connection ends right after this. */
+  | { type: 'closed'; reason: string }
   | { type: 'chat'; seat: number; name: string; text: string }
   | { type: 'reaction'; id: number; seat: number; name: string; reaction: Reaction };
 

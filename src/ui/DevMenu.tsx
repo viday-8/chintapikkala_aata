@@ -1,5 +1,8 @@
+import { useAdminSession } from '../admin/session';
+
 /**
- * Developer tools. They appear inside the right-hand menu of each screen (development builds only).
+ * Developer tools. They appear inside the right-hand menu of each screen, and only for the admin account
+ * (signed in as admin), in every build.
  * Nothing here changes the rules of the game.
  */
 export interface DevItemsProps {
@@ -11,7 +14,8 @@ export interface DevItemsProps {
 }
 
 export function DevItems({ testMode, onTestMode, onCrash, onFinishCoin }: DevItemsProps) {
-  if (!import.meta.env.DEV) return null;
+  const admin = useAdminSession();
+  if (!admin) return null;
   return (
     <section className="dev-section" aria-label="Developer tools">
       <h2>Developer</h2>

@@ -233,6 +233,16 @@ export function Board({
     ids.sort().forEach((id, i) => stackOffset.set(id, STACK_OFFSETS[i % STACK_OFFSETS.length]));
   }
 
+  // Coins at the centre: the top coin of each seat's pile shows how many of that seat's coins are there.
+  const centreCount = new Map<number, number>();
+  const centreTop = new Map<number, string>();
+  for (const coin of coins) {
+    const idx = displayIndex ? displayIndex(coin) : coin.pathIndex;
+    if (idx < FINISHED_INDEX) continue;
+    centreCount.set(coin.seat, (centreCount.get(coin.seat) ?? 0) + 1);
+    centreTop.set(coin.seat, coin.id); // drawn last = on top
+  }
+
   // Each coin's slot in its home semicircle is its position among its seat's coins.
   const homeIndex = new Map<string, number>();
   for (const seat of seats) {
@@ -394,7 +404,7 @@ export function Board({
           >
             <CoinShape kind={COIN_SHAPES[coin.seat % COIN_SHAPES.length]} scale={scale} fill={colorOf(coin.seat)} selected={isSelected} />
             <text textAnchor="middle" dominantBaseline="central" className="coin-num" fontSize={11 * scale} style={upright}>
-              {coinNumber(coin.id)}
+              {index >= FINISHED_INDEX ? (centreTop.get(coin.seat) === coin.id ? centreCount.get(coin.seat) : '') : coinNumber(coin.id)}
             </text>
           </g>
         );

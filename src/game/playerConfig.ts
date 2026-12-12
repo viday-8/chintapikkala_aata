@@ -39,6 +39,8 @@ export interface SeatConfig {
   teamId: string | null;
   /** Team Up: the names of the players in this team, shown stacked on the team's card. */
   members?: string[];
+  /** Team Up: the player numbers behind `members`, in the same order (used to tell whose turn it is within the team). */
+  memberIds?: number[];
 }
 
 export interface SetupRequest {

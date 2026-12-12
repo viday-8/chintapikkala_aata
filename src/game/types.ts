@@ -56,6 +56,8 @@ export interface GameStats {
 export interface LogEntry {
   text: string;
   seat: number | null;
+  /** The rule this message applies (see rules.ts). */
+  rule?: number;
 }
 
 export interface GameConfig {
@@ -115,6 +117,14 @@ export interface GameState {
   passTo: number | null;
   lastHumanSeat: number | null;
   turnNumber: number;
+  /** Team Up: how many turns each seat (team) has finished. Its members take turns in order. Missing in older saves: 0. */
+  teamTurns?: number[];
+  /** Set while the game is paused: who paused it and when (milliseconds). No throws or moves are accepted. */
+  paused?: { by: string; at: number } | null;
+  /** Total time the game has spent paused so far (milliseconds), so the game clock skips it. */
+  pausedMs?: number;
+  /** Online: seats whose last throw was made by the game for them (they were away). Cleared when they throw themselves. */
+  autoSeats?: number[];
   /** Increases on every accepted action. Used to reject stale online moves. */
   version: number;
   log: LogEntry[];
@@ -122,7 +132,9 @@ export interface GameState {
 
 /** An action as sent by a client. The seat is filled in by the engine caller. */
 export type ClientAction =
-  | { type: 'THROW'; source: ThrowSource }
+  | { type: 'THROW'; source: ThrowSource; /** The game threw for a player who did not (online). */ auto?: boolean }
+  | { type: 'PAUSE' }
+  | { type: 'RESUME' }
   | { type: 'MOVE'; coinId: string; value?: number }
   | { type: 'ENTER'; value?: number }
   | { type: 'ACK_PASS' }

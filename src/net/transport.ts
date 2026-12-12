@@ -24,6 +24,10 @@ export interface RoomUpdate {
   rematch?: RematchView;
   /** The server's clock when this was sent (milliseconds), so the game clock agrees on every device. */
   serverNow?: number;
+  /** Online: seats whose player has disconnected. */
+  offlineSeats?: number[];
+  /** Online: too few players are left to carry on, so the game waits for an invited player. */
+  stalled?: boolean;
 }
 
 /**
@@ -45,6 +49,8 @@ export interface GameTransport {
   sendMove(action: ClientAction, expectedVersion: number): void;
   subscribeToUpdates(callback: (update: RoomUpdate) => void): () => void;
   subscribeToErrors(callback: (message: string) => void): () => void;
+  /** Online: the room was closed by the server (nobody was playing). */
+  subscribeToClosed?(callback: (reason: string) => void): () => void;
   currentState(): GameState | null;
   disconnect(): Promise<void>;
   /** Online only: sends a chat message to the room. */
@@ -69,6 +75,8 @@ function actingSeatFor(state: GameState, action: ClientAction): number {
     case 'THROW':
     case 'MOVE':
     case 'ENTER':
+    case 'PAUSE':
+    case 'RESUME':
       return state.currentSeat;
     case 'ACK_PASS':
       return state.passTo ?? state.currentSeat;
@@ -125,9 +133,9 @@ export class LocalGameTransport implements GameTransport {
   }
 
   /** Team Up on one device: each team is a seat, and the device passes from team to team. */
-  async createTeamGame(layout: TeamLayout, testMode?: boolean): Promise<RoomInfo> {
+  async createTeamGame(layout: TeamLayout, testMode?: boolean, names?: string[]): Promise<RoomInfo> {
     const config: GameConfig = {
-      seats: buildTeamSeats(layout),
+      seats: buildTeamSeats(layout, 'mixed', names ? (p) => names[p]?.trim() || `Player ${p + 1}` : undefined),
       entryPolicy: DEFAULT_ENTRY_POLICY,
       extraTurnPolicy: DEFAULT_EXTRA_TURN_POLICY,
       allowTestThrows: testMode ?? this.allowTestThrows,
@@ -244,6 +252,7 @@ export class WebSocketTransport implements GameTransport {
   private updateListeners = new Set<Listener<RoomUpdate>>();
   private errorListeners = new Set<Listener<string>>();
   private chatListeners = new Set<Listener<ChatEvent>>();
+  private closedListeners = new Set<Listener<string>>();
   private reactionListeners = new Set<Listener<ReactionEvent>>();
 
   constructor(
@@ -332,6 +341,8 @@ export class WebSocketTransport implements GameTransport {
           lobby: message.lobby,
           rematch: message.rematch,
           serverNow: message.serverNow,
+          offlineSeats: message.offlineSeats,
+          stalled: message.stalled,
         };
         this.lastUpdate = update;
         emitTo(this.updateListeners, update);
@@ -339,6 +350,10 @@ export class WebSocketTransport implements GameTransport {
         emitTo(this.chatListeners, { seat: message.seat, name: message.name, text: message.text });
       } else if (message.type === 'reaction') {
         emitTo(this.reactionListeners, { id: message.id, seat: message.seat, name: message.name, reaction: message.reaction });
+      } else if (message.type === 'closed') {
+        // The server closed the room: do not try to reconnect to it.
+        this.closedByUser = true;
+        emitTo(this.closedListeners, message.reason);
       } else if (message.type === 'error') {
         if (!welcomed) {
           // The join was refused (full room, name taken, unknown room): stop, and report it.
@@ -388,6 +403,11 @@ export class WebSocketTransport implements GameTransport {
   subscribeToErrors(callback: Listener<string>): () => void {
     this.errorListeners.add(callback);
     return () => this.errorListeners.delete(callback);
+  }
+
+  subscribeToClosed(callback: Listener<string>): () => void {
+    this.closedListeners.add(callback);
+    return () => this.closedListeners.delete(callback);
   }
 
   startLobbyGame(): void {

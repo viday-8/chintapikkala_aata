@@ -40,15 +40,21 @@ import { usePresenceBeat } from '../../net/presence';
 import { AttackFx, ReactionBadges, ReactionTray } from '../Reactions';
 import { REACTION_SHOW_MS, attackIcon, type AttackKind, type Reaction, type ReactionEvent } from '../../game/reactions';
 import { ConfirmDialog } from '../ConfirmDialog';
+import { RulePopup, RulesSheet } from '../RulesList';
 import { appendHistory, clearGame, loadSettings, saveGame, saveSettings, type Settings } from '../../persist/store';
 import { SEAT_COLORS } from '../../game/playerConfig';
+import { INACTIVE_MS, PAUSED_MAX_MS } from '../../game/inactivity';
+import { activeMemberIndex } from '../../game/teamSeats';
 import type { Coin, GameConfig, GameState, LogEntry, Move } from '../../game/types';
+import { tCommentary, tError, tLog } from '../../i18n/logText';
 
 export interface GameScreenProps {
   transport: GameTransport;
   mode: 'local' | 'online';
   /** Online only: the seat this browser controls. */
   mySeat: number | null;
+  /** Online Team Up: which player in the room this browser is (teammates take turns, so the seat alone is not enough). */
+  myPlayer?: number | null;
   settings: Settings;
   inviteLink?: string | null;
   onHome: () => void;
@@ -165,7 +171,23 @@ function useCornerLayout(): boolean {
   return match;
 }
 
-export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHome, onNewGame, onRematch, leaving = false, devItems, apiBase, presencePlayers }: GameScreenProps) {
+/**
+ * Online: may this browser play the current turn? A Team Up team shares one seat, but its members take
+ * turns, so only the member whose turn it is may throw or move.
+ */
+function memberMayAct(state: GameState, mySeat: number | null, myPlayer: number | null): boolean {
+  if (mySeat === null || mySeat !== state.currentSeat) return false;
+  const cfg = state.config.seats[state.currentSeat];
+  if (!state.config.teamMode || !cfg?.memberIds || cfg.memberIds.length < 2 || myPlayer === null) return true;
+  return cfg.memberIds[activeMemberIndex(cfg, state.teamTurns, state.currentSeat)] === myPlayer;
+}
+
+/** How many of a seat's coins are at the centre. */
+function finishedBySeat(state: GameState, seat: number): number {
+  return state.coins.filter((c) => c.seat === seat && c.state === 'FINISHED').length;
+}
+
+export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings, inviteLink, onHome, onNewGame, onRematch, leaving = false, devItems, apiBase, presencePlayers }: GameScreenProps) {
   useCatalog();
   const cornerLayout = useCornerLayout();
   const [update, setUpdate] = useState<RoomUpdate | null>(null);
@@ -178,6 +200,9 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
   /** How far this device's clock is from the server's (online), in milliseconds. */
   const clockOffset = useRef(0);
   const [showSettings, setShowSettings] = useState(false);
+  /** The Rules sheet: null = closed, 0 = open at the top, n = open at rule n. */
+  const [rulesFocus, setRulesFocus] = useState<number | null>(null);
+  const [rulesAll, setRulesAll] = useState(false);
   const [logOpen, setLogOpen] = useState(false);
   const [soundOn, setSoundOn] = useState(() => loadSettings().sound !== false);
   /** A question waiting for the player's answer in the game's own dialog (see ConfirmDialog). */
@@ -277,6 +302,36 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [liveState, holding]);
 
+  const onHomeRef = useRef(onHome);
+  onHomeRef.current = onHome;
+
+  // Pass and play: a game nobody touches for 2 minutes is closed (10 minutes if it is paused).
+  const lastTouchRef = useRef(Date.now());
+  const liveForIdleRef = useRef<GameState | null>(null);
+  liveForIdleRef.current = liveState;
+  useEffect(() => {
+    if (mode !== 'local') return;
+    const touch = () => {
+      lastTouchRef.current = Date.now();
+    };
+    const events = ['pointerdown', 'keydown', 'touchstart'] as const;
+    events.forEach((e) => window.addEventListener(e, touch, { passive: true }));
+    const timer = setInterval(() => {
+      const st = liveForIdleRef.current;
+      if (!st || st.phase === 'GAME_OVER') return;
+      const limit = st.paused ? PAUSED_MAX_MS : INACTIVE_MS;
+      if (Date.now() - lastTouchRef.current > limit) {
+        clearGame();
+        notify(t('The game was closed after 2 minutes of inactivity.'), 'info');
+        onHomeRef.current();
+      }
+    }, 5000);
+    return () => {
+      events.forEach((e) => window.removeEventListener(e, touch));
+      clearInterval(timer);
+    };
+  }, [mode]);
+
   // Subscribe to the transport.
   useEffect(() => {
     const unsubUpdates = transport.subscribeToUpdates((u) => {
@@ -285,7 +340,11 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
       setUpdate(u);
       setError(null);
     });
-    const unsubErrors = transport.subscribeToErrors((message) => setError(message));
+    const unsubErrors = transport.subscribeToErrors((message) => setError(tError(message)));
+    const unsubClosed = transport.subscribeToClosed?.((reason) => {
+      notify(t(reason), 'info');
+      onHomeRef.current();
+    });
     const current = transport.currentState();
     if (current) {
       setUpdate({ state: current, claimedSeats: [], waitingFor: [] });
@@ -293,6 +352,7 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
     return () => {
       unsubUpdates();
       unsubErrors();
+      unsubClosed?.();
     };
   }, [transport]);
 
@@ -374,7 +434,7 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
 
   // Bots (local games only). Online games are driven by the server.
   useEffect(() => {
-    if (mode !== 'local' || !state || anim || kill || holding) return;
+    if (mode !== 'local' || !state || anim || kill || holding || state.paused) return;
     if (state.phase !== 'AWAIT_THROW' && state.phase !== 'AWAIT_MOVE') return;
     const seat = state.config.seats[state.currentSeat];
     if (!seat || seat.kind !== 'bot') return;
@@ -464,12 +524,15 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
 
   // Throw timer: when this player's Throw button appears, the game throws for them after 15 seconds.
   const throwRef = useRef<() => void>(() => {});
-  const humanToThrow = !!state && (mode === 'local' ? state.config.seats[state.currentSeat]?.kind === 'human' : mySeat === state.currentSeat);
-  const canThrowNow = humanToThrow && !!state && state.phase === 'AWAIT_THROW' && anim === null && kill === null && !holding && handoverReady && askConfirm === null;
+  /** The game throwing for an away player (online only). */
+  const autoThrowRef = useRef<() => void>(() => {});
+  const paused = !!state?.paused;
+  const humanToThrow = !!state && (mode === 'local' ? state.config.seats[state.currentSeat]?.kind === 'human' : memberMayAct(state, mySeat, myPlayer));
+  const canThrowNow = humanToThrow && !!state && state.phase === 'AWAIT_THROW' && anim === null && kill === null && !holding && !paused && handoverReady && askConfirm === null;
   // Optional move timer (Settings): when the player has not moved in time, the best move is played for them.
   const moveRef = useRef<() => void>(() => {});
   const moveSeconds = settings.moveTimer ?? 0;
-  const canMoveNow = moveSeconds > 0 && humanToThrow && !!state && state.phase === 'AWAIT_MOVE' && anim === null && kill === null && !holding && handoverReady && askConfirm === null;
+  const canMoveNow = moveSeconds > 0 && humanToThrow && !!state && state.phase === 'AWAIT_MOVE' && anim === null && kill === null && !holding && !paused && handoverReady && askConfirm === null;
   useEffect(() => {
     if (!canMoveNow) return;
     const t = setTimeout(() => moveRef.current(), TIMER_GRACE_MS + moveSeconds * 1000);
@@ -489,9 +552,10 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
     return () => clearTimeout(t);
   }, [hint]);
 
+  // Online only: after about 20 seconds the game throws for a player who is away. Pass and play never throws for you.
   useEffect(() => {
-    if (!canThrowNow) return;
-    const t = setTimeout(() => throwRef.current(), TIMER_GRACE_MS + THROW_TIMEOUT_MS);
+    if (!canThrowNow || mode !== 'online') return;
+    const t = setTimeout(() => autoThrowRef.current(), TIMER_GRACE_MS + THROW_TIMEOUT_MS);
     return () => clearTimeout(t);
     // Restart the timer for each new decision (each new state version), not on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -588,8 +652,8 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
    * Centre celebration: a coin that has just reached the centre celebrates on its owner's card.
    * It waits until the coin's walk has ended, so the celebration starts when the coin arrives.
    */
-  const [centreQueue, setCentreQueue] = useState<{ key: number; seat: number }[]>([]);
-  const [celebrations, setCelebrations] = useState<{ key: number; seat: number }[]>([]);
+  const [centreQueue, setCentreQueue] = useState<{ key: number; seat: number; count: number }[]>([]);
+  const [celebrations, setCelebrations] = useState<{ key: number; seat: number; count: number }[]>([]);
   const finishedIdsRef = useRef<Set<string> | null>(null);
   const celebrateKeyRef = useRef(0);
   useEffect(() => {
@@ -602,7 +666,7 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
     if (arrived.length === 0) return;
     const entries = arrived.map((c) => {
       celebrateKeyRef.current += 1;
-      return { key: celebrateKeyRef.current, seat: c.seat };
+      return { key: celebrateKeyRef.current, seat: c.seat, count: finishedBySeat(liveState, c.seat) };
     });
     setCentreQueue((q) => [...q, ...entries]);
   }, [liveState]);
@@ -782,9 +846,9 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
   }
 
   const current = state.config.seats[state.currentSeat];
-  const isMyTurn = mode === 'local' ? current.kind === 'human' : mySeat === state.currentSeat;
+  const isMyTurn = mode === 'local' ? current.kind === 'human' : memberMayAct(state, mySeat, myPlayer);
   // A kill in progress counts as busy: no throw or move until the killed coin is home.
-  const busy = anim !== null || kill !== null;
+  const busy = anim !== null || kill !== null || !!state.paused;
   const canAct = isMyTurn && !busy && !holding && handoverReady && choiceCoinId === null;
   // Coins can be picked while a number chooser is open: tapping another coin moves the chooser to it.
   const canPick = isMyTurn && !busy && !holding && handoverReady && state.phase === 'AWAIT_MOVE';
@@ -847,6 +911,7 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
 
   // The throw timer is set up above, before the early return. Keep its target current.
   throwRef.current = throwNow;
+  autoThrowRef.current = () => send({ type: 'THROW', source: { kind: 'seeds', faces: rollSeeds() }, auto: true });
 
   // Every legal move is one click: a draw, or a coin that can move.
   const playMove = (move: Move) => send(actionForMove(move));
@@ -875,7 +940,7 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
   const waiting = update?.waitingFor ?? [];
   const gameOver = state.phase === 'GAME_OVER';
   // The Throw button sits centred under the board, for the player whose turn it is (and only then).
-  const showThrowDock = !gameOver && state.phase === 'AWAIT_THROW' && canAct && (mode === 'local' ? current.kind === 'human' : mySeat === state.currentSeat);
+  const showThrowDock = !gameOver && state.phase === 'AWAIT_THROW' && canAct && (mode === 'local' ? current.kind === 'human' : memberMayAct(state, mySeat, myPlayer));
   const lastLog: LogEntry | undefined = state.log[state.log.length - 1];
 
   /** One player's information, beside their home. Throw, draw and move cues appear here only. */
@@ -939,13 +1004,14 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
                 <span className="seat-initial" aria-hidden="true">{initial}</span>
                 {cfg.name}
                 <small>{cfg.kind === 'bot' ? ` · ${t('bot')}` : mode === 'online' && cfg.seat === mySeat ? ` · ${t('you')}` : ''}</small>
+                {mode === 'online' && update?.offlineSeats?.includes(cfg.seat) ? <small className="off-tag"> · {t('disconnected')}</small> : mode === 'online' && state.autoSeats?.includes(cfg.seat) && <small className="auto-tag"> · {t('auto')}</small>}
               </span>
             </header>
           </div>
           {cfg.members && cfg.members.length > 0 && (
             <ul className="team-roster" aria-label={`${cfg.name} members`}>
               {cfg.members.map((m, i) => (
-                <li key={i}>{m}</li>
+                <li key={i} className={isCurrent && i === activeMemberIndex(cfg, state.teamTurns, cfg.seat) ? 'is-active-member' : undefined}>{m}</li>
               ))}
             </ul>
           )}
@@ -1219,18 +1285,31 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
           <nav className="menu-list" aria-label={t('Game menu')}>
             <MenuItem icon="report" label={t('Report a problem')} onClick={() => { setMenuOpen(false); openFeedback('report'); }} />
             <MenuItem icon="suggest" label={t('Suggest an idea')} onClick={() => { setMenuOpen(false); openFeedback('suggestion'); }} />
+            {!gameOver && <MenuItem icon="pause" label={t('Pause game')} onClick={() => { setMenuOpen(false); send({ type: 'PAUSE' }); }} />}
+            <MenuItem icon="rules" label={t('Rules')} onClick={() => { setMenuOpen(false); setRulesFocus(0); }} />
             <MenuItem icon="settings" label={t('Settings')} onClick={() => { setMenuOpen(false); setShowSettings(true); }} />
             <MenuItem icon="log" label={t('Game log')} expanded={logOpen} onClick={() => setLogOpen((o) => !o)} />
           </nav>
           {logOpen && (
             <ol className="log" aria-live="polite">
               {state.log.slice(-40).map((entry, i) => (
-                <li key={`${state.log.length}-${i}`}>{entry.text}</li>
+                <li key={`${state.log.length}-${i}`}>{tLog(entry.text)}</li>
               ))}
             </ol>
           )}
           {devItems}
           {error && <p role="alert" className="error-text">{error}</p>}
+          {mode === 'online' && update?.stalled && (
+            <p className="muted" role="status">
+              {t('Everyone else left. Invite a player with the room link to carry on.')}
+              {inviteLink && <> <a href={inviteLink}>{inviteLink}</a></>}
+            </p>
+          )}
+          {mode === 'online' && !update?.stalled && !!update?.offlineSeats?.length && inviteLink && (
+            <p className="muted">
+              {t('A player left. The game goes on. Invite someone to take their place:')} <a href={inviteLink}>{inviteLink}</a>
+            </p>
+          )}
           {mode === 'online' && waiting.length > 0 && inviteLink && (
             <p className="muted">
               Invite link: <a href={inviteLink}>{inviteLink}</a>
@@ -1250,17 +1329,38 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
         />
       )}
 
+      {state.paused && !gameOver && (
+        <div className="pause-overlay" role="dialog" aria-modal="true" aria-label={t('Game paused')}>
+          <div className="pause-card">
+            <h2>{t('Game paused')}</h2>
+            <p>{t('Paused by {name}', { name: state.paused.by })}</p>
+            <button type="button" className="btn-primary" onClick={() => send({ type: 'RESUME' })}>{t('Resume')}</button>
+          </div>
+        </div>
+      )}
+
       {celebrations.map((c) => (
-        <CentreCelebration
-          key={c.key}
-          seat={c.seat}
-          name={seats.find((s) => s.seat === c.seat)?.name ?? 'Player'}
-          color={SEAT_COLORS[c.seat]}
-          onDone={() => setCelebrations((list) => list.filter((x) => x.key !== c.key))}
-        />
+        <Fragment key={c.key}>
+          <CentreCelebration
+            seat={c.seat}
+            name={seats.find((s) => s.seat === c.seat)?.name ?? 'Player'}
+            color={SEAT_COLORS[c.seat]}
+            onDone={() => setCelebrations((list) => list.filter((x) => x.key !== c.key))}
+          />
+          <CentreCelebration
+            seat={c.seat}
+            name={seats.find((s) => s.seat === c.seat)?.name ?? 'Player'}
+            color={SEAT_COLORS[c.seat]}
+            place="board"
+            count={c.count}
+            onDone={() => {}}
+          />
+        </Fragment>
       ))}
 
-      <LiveFeed log={state.log} seats={state.config.seats} />
+      <LiveFeed log={state.log} seats={state.config.seats} onRule={(n) => setRulesFocus(n)} />
+      {rulesFocus !== null && rulesFocus > 0 && !rulesAll && <RulePopup n={rulesFocus} onClose={() => setRulesFocus(null)} onAll={() => setRulesAll(true)} />}
+      {rulesFocus !== null && (rulesFocus === 0 || rulesAll) && <RulesSheet focus={rulesFocus || null} onClose={() => { setRulesAll(false); setRulesFocus(null); }} />}
 
       {mode === 'online' && <OnlineChat transport={transport} />}
 
@@ -1328,7 +1428,7 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
       {showSettings && <GameSettingsSheet onClose={() => setShowSettings(false)} onChanged={(next) => setSoundOn(next.sound !== false)} />}
       {replaying && <Replay frames={frames} seats={seats} colors={SEAT_COLORS} onClose={() => setReplaying(false)} />}
       {/* Keep the last log line available for screen readers without a visible notice. */}
-      <span className="sr-only" aria-live="polite">{lastLog?.text ?? ''}</span>
+      <span className="sr-only" aria-live="polite">{lastLog ? tLog(lastLog.text) : ''}</span>
     </main>
   );
 }
@@ -1337,7 +1437,7 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
  * The live feed: what is happening in the game, one line at a time, like a live chat.
  * New lines come in at the bottom and the whole feed slides up, so older lines keep moving up.
  */
-function LiveFeed({ log, seats }: { log: LogEntry[]; seats: SeatConfig[] }) {
+function LiveFeed({ log, seats, onRule }: { log: LogEntry[]; seats: SeatConfig[]; onRule: (n: number) => void }) {
   const visible = log.slice(-14);
   const start = log.length - visible.length;
   return (
@@ -1347,7 +1447,12 @@ function LiveFeed({ log, seats }: { log: LogEntry[]; seats: SeatConfig[] }) {
           const color = e.seat !== null && seats[e.seat] ? SEAT_COLORS[e.seat] : undefined;
           return (
             <li key={start + i} style={{ color }}>
-              {commentate(e.text, start + i)}
+              <span className="feed-text">{commentate(e.text, start + i, tCommentary)}</span>
+              {e.rule !== undefined && (
+                <button type="button" className="rule-chip" onClick={() => onRule(e.rule!)} aria-label={`Rule ${e.rule}: show`}>
+                  Rule {e.rule}
+                </button>
+              )}
             </li>
           );
         })}

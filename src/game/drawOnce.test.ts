@@ -42,6 +42,16 @@ describe('Every coin must come out of home once before power numbers can move ru
     expect(coinsYetToDraw(g, 0)).toBe(0);
   });
 
+  it('a killed coin back at home does not take the draw while a coin has never come out', () => {
+    let g: GameState = makeGame({ total: 2, humans: 2 });
+    // c0 was drawn once, then killed: it is home again. c1..c6 never came out.
+    g = { ...g, coins: g.coins.map((c) => (c.id === 's0-c0' ? { ...c, everDrawn: true } : c)) };
+    expect(coinsYetToDraw(g, 0)).toBe(6);
+    const moves = legalMovesFor(g, 0, 6);
+    expect(moves[0].draws).not.toContain('s0-c0');
+    expect(moves[0].coinId).toBe('s0-c1');
+  });
+
   it('once every coin has come out, a power number is the player\'s choice: draw or move a running coin', () => {
     let g = makeGame({ total: 2, humans: 2 });
     g = { ...g, coins: g.coins.map((c) => (c.seat === 0 ? { ...c, everDrawn: true } : c)) };

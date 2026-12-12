@@ -1,241 +1,248 @@
-import { useState, type ReactNode } from 'react';
-import { Board, cellIdAt, type BoardSeat } from '../Board';
-import { cellCentre, homeSlot, VIEW, type Point } from '../boardGeometry';
-import { routeForSide } from '../../game/pathConfig';
-import type { Coin } from '../../game/types';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Board } from '../Board';
+import { RulePopup, RulesSheet } from '../RulesList';
+import { SeedsRow } from '../SeedsRow';
+import { applyAction, createGame } from '../../game/gameEngine';
+import { actionForMove, legalOptions } from '../../game/movementEngine';
+import { FINISHED_INDEX } from '../../game/pathConfig';
+import { throwKind, type SeedFace } from '../../game/seedEngine';
+import type { GameState } from '../../game/types';
+import { t } from '../../i18n';
+import { play } from '../sound';
+import { BOARD_SEATS, ME, MY_ROUTE, OPP_ROUTE, TURNS, TUTORIAL_CONFIG, facesFor, onTrack, plainIndex, safeIndex, scene } from './tutorialScene';
+import { tLog } from '../../i18n/logText';
 
-/* ───────── A guided first game: each step shows what to look at and what to tap ───────── */
+/* ───────── How to play: a short mock game on the real board and the real engine. A coach tells you what to do. ───────── */
 
-/** Two players, you at the bottom. The board is drawn exactly as in the game. */
-const SEATS: BoardSeat[] = [
-  { seat: 0, name: 'You', side: 'bottom' },
-  { seat: 1, name: 'Opponent', side: 'top' },
-];
-
-function coin(seat: number, n: number, state: Coin['state'], pathIndex: number): Coin {
-  return { id: `s${seat}-c${n}`, seat, state, pathIndex, everDrawn: state !== 'HOME' };
+/** Your own latest throw (the opponent's throws are not shown). */
+interface MyThrow {
+  value: number;
+  faces: SeedFace[];
 }
 
-function homeCoins(seat: number, count = 7, from = 0): Coin[] {
-  return Array.from({ length: count }, (_, i) => coin(seat, from + i, 'HOME', -1));
-}
-
-interface Mark {
-  at: Point;
-  label?: string;
-  tone?: 'gold' | 'red';
-}
-
-/** The real board, with fixed markers drawn over it to point at the thing to look at. */
-function GuideBoard({ coins, marks = [], legal = {} }: { coins: Coin[]; marks?: Mark[]; legal?: Record<string, string> }) {
-  return (
-    <div className="guide-board">
-      <Board seats={SEATS} coins={coins} legal={legal} />
-      <svg className="guide-overlay" viewBox={`0 0 ${VIEW} ${VIEW}`} aria-hidden="true" focusable="false">
-        {marks.map((m, i) => (
-          <g key={i} transform={`translate(${m.at.x} ${m.at.y})`}>
-            <circle r={30} fill="none" stroke={m.tone === 'red' ? '#ff6b5e' : '#f2c14e'} strokeWidth={4} strokeDasharray="7 5" />
-            {m.label && (
-              <text y={-38} textAnchor="middle" className="guide-mark-label" fill={m.tone === 'red' ? '#ff9d92' : '#f6d27a'}>
-                {m.label}
-              </text>
-            )}
-          </g>
-        ))}
-      </svg>
-    </div>
-  );
-}
-
-/** A static copy of one of the game's buttons and chips, for the steps that are about tapping. */
-function ChipRow({ values, power, used }: { values: number[]; power?: boolean; used?: number[] }) {
-  return (
-    <div className="guide-chips" aria-hidden="true">
-      {values.map((v, i) => (
-        <span key={i} className={`guide-chip${power !== false && [5, 6, 7, 11, 12, 14].includes(v) ? ' is-power' : ''}${used?.includes(i) ? ' is-used' : ''}`}>
-          {v}
-        </span>
-      ))}
-    </div>
-  );
-}
-
-interface Step {
+interface Chapter {
   title: string;
-  /** What is on the screen in this step. */
-  say: string;
-  /** What to tap, or what to watch for. */
-  tap: string;
-  art: ReactNode;
+  /** The rules this chapter shows. */
+  rules: number[];
+  /** The game this chapter starts with. */
+  start: () => GameState;
+  /** Numbers the Throw button gives, in order (the seeds are shown to match). Empty: nothing to throw here. */
+  throws: number[];
+  /** What the coach says now. */
+  say: (my: MyThrow | null, done: boolean) => string;
+  done: (s: GameState) => boolean;
 }
 
-const OUTER_CELL = cellIdAt(SEATS, 0, 8) ?? 'D1';
-const OPPONENT_INDEX = Math.max(0, routeForSide('top').indexOf(OUTER_CELL));
+const SAFE_AT = safeIndex(6);
+const KILL_AT = plainIndex(9);
+const coinAt = (s: GameState, id: string) => s.coins.find((c) => c.id === id);
 
-const STEPS: Step[] = [
+const CHAPTERS: Chapter[] = [
   {
-    title: 'Your home',
-    say: 'Your seven coins start in your home: the half-circle on your side of the board. The board turns so that your home is always at the bottom of your screen.',
-    tap: 'Find your home and your coins. Nothing to tap yet.',
-    art: <GuideBoard coins={homeCoins(0)} marks={[{ at: homeSlot('bottom', 3), label: 'Your home', tone: 'gold' }]} />,
+    title: 'Throw the seeds',
+    rules: [2, 3],
+    start: () => createGame(TUTORIAL_CONFIG),
+    throws: [6, 3],
+    say: (my, done) => {
+      if (done) return 'The 6 brought a coin out of home by itself, and the 3 moved it 3 boxes. Then the opponent had their turn.';
+      if (!my) return 'Tap Throw. Seven seeds land; count the cream faces for your number.';
+      return t('You threw {n}: a power number. Power numbers let you throw again. Tap Throw once more.', { n: my.value });
+    },
+    done: (s) => coinAt(s, 's0-c0')?.state === 'ON_BOARD',
   },
   {
-    title: 'Throwing',
-    say: 'When it is your turn, a Throw button appears on your name card. Each throw tosses seven seeds. Press Throw and watch them land.',
-    tap: 'Tap Throw (or press Space on a keyboard).',
-    art: (
-      <div className="guide-card" aria-hidden="true">
-        <div className="guide-card-name"><span className="guide-initial">Y</span> You · you</div>
-        <span className="guide-throw">Throw</span>
-        <p className="guide-note">Only your Throw button is active on your turn.</p>
-      </div>
-    ),
+    title: 'Pick a coin',
+    rules: [6],
+    start: () => scene((c) => onTrack(onTrack(c, 's0-c0', 2), 's0-c1', 8), [4]),
+    throws: [],
+    say: (_my, done) => (done ? 'Moved 4 boxes. Every box is one step.' : 'You threw a 4. You have two coins out: tap the one you want to move.'),
+    done: (s) => s.pending.length === 0 || s.coins.filter((c) => c.seat === ME && c.state === 'ON_BOARD').some((c) => c.pathIndex === 6 || c.pathIndex === 12),
   },
   {
-    title: 'Reading the seeds',
-    say: 'Count the cream (light) faces. No cream face is 14. One cream face is 11. Two to seven cream faces score that number.',
-    tap: 'Look at the number the seeds show. The Log in the menu also records every throw.',
-    art: (
-      <div className="guide-table" aria-hidden="true">
-        <div><b>0</b> cream faces</div><div>= <b>14</b></div>
-        <div><b>1</b> cream face</div><div>= <b>11</b></div>
-        <div><b>2</b> to <b>7</b> cream faces</div><div>= that number</div>
-      </div>
-    ),
+    title: 'Safe boxes',
+    rules: [7],
+    start: () => scene((c) => onTrack(onTrack(c, 's0-c0', SAFE_AT - 3), 's1-c0', OPP_ROUTE.indexOf(MY_ROUTE[SAFE_AT])), [3]),
+    throws: [],
+    say: (_my, done) => (done ? 'Both coins share the X. Nobody is killed on an X.' : 'The box with an X is safe. Move your coin onto the X where the opponent stands.'),
+    done: (s) => coinAt(s, 's0-c0')?.pathIndex === SAFE_AT && coinAt(s, 's1-c0')?.state === 'ON_BOARD',
   },
   {
-    title: 'Power and normal numbers',
-    say: 'Power numbers give you another throw: 5, 6, 7, 11, 12 and 14. Normal numbers 2, 3 and 4 end your throwing. Your turn then moves on to using the numbers you have.',
-    tap: 'Gold numbers are power numbers. White ones are normal.',
-    art: <ChipRow values={[5, 6, 7, 11, 12, 14, 2, 3, 4]} />,
+    title: 'Kill a coin',
+    rules: [9],
+    start: () => scene((c) => onTrack(onTrack(c, 's0-c0', KILL_AT - 3), 's1-c0', OPP_ROUTE.indexOf(MY_ROUTE[KILL_AT])), [3]),
+    throws: [],
+    say: (_my, done) => (done ? 'Killed! Their coin goes home, and you throw again.' : 'No X here. Land on the opponent\'s coin to kill it.'),
+    done: (s) => coinAt(s, 's1-c0')?.state === 'HOME',
   },
   {
-    title: 'Your numbers',
-    say: 'The numbers you have are shown above your name card, in order. You may use them in any order. A used number greys out. A number that cannot move any coin is cancelled, with a note in the Log.',
-    tap: 'Tap a coin to use one of your numbers.',
-    art: <ChipRow values={[11, 2, 4]} used={[0]} />,
-  },
-  {
-    title: 'Bringing coins out',
-    say: 'Until all seven of your coins have come out once, a power number brings coins out by itself: 5, 6, 7 and 12 bring out one, 11 brings out two, and 14 brings out three. Coins come out onto the marked entry cell.',
-    tap: 'Watch the coins come out. You do not need to tap anything.',
-    art: (
-      <GuideBoard
-        coins={[coin(0, 0, 'ON_BOARD', 0), coin(0, 1, 'ON_BOARD', 0), ...homeCoins(0, 5, 2)]}
-        marks={[{ at: cellCentre(cellIdAt(SEATS, 0, 0) ?? 'D1'), label: 'Entry', tone: 'gold' }]}
-      />
-    ),
-  },
-  {
-    title: 'Moving a coin',
-    say: 'Coins move one box per step along your route. A coin with a legal move is marked. If only one number fits, the coin moves at once. If two or more fit, a small chooser opens above the coin. Numbers that would overshoot are not offered.',
-    tap: 'Tap a marked coin. If the chooser opens, tap the number you want.',
-    art: (
-      <GuideBoard
-        coins={[coin(0, 0, 'ON_BOARD', 5), ...homeCoins(0, 6, 1)]}
-        legal={{ 's0-c0': '6' }}
-        marks={[{ at: cellCentre(cellIdAt(SEATS, 0, 5) ?? 'D1'), label: 'Tap me', tone: 'gold' }]}
-      />
-    ),
-  },
-  {
-    title: 'Killing an opponent',
-    say: 'Land on an opponent\'s coin on a normal cell and it is killed: it goes back home. You then throw again. X-marked cells are safe, so nothing can be killed there.',
-    tap: 'Move your coin onto the red-ringed cell. The coin there is killed.',
-    art: (
-      <GuideBoard
-        coins={[coin(0, 0, 'ON_BOARD', 7), coin(1, 0, 'ON_BOARD', OPPONENT_INDEX), ...homeCoins(1, 6, 1)]}
-        marks={[{ at: cellCentre(OUTER_CELL), label: 'Kill', tone: 'red' }]}
-      />
-    ),
-  },
-  {
-    title: 'The inner area',
-    say: 'Your coins go round the outer ring first. After your first kill, a coin may step into the inner area and go round to the centre. Each player may bring at most three coins into the inner area. A fourth waits until every other player has made a kill.',
-    tap: 'Watch for the inner area\'s entry point. Keep track of how many coins you have brought in.',
-    art: <GuideBoard coins={[coin(0, 0, 'ON_BOARD', 23), ...homeCoins(0, 6, 1)]} marks={[{ at: cellCentre('F2'), label: 'Inner area', tone: 'gold' }]} />,
-  },
-  {
-    title: 'The centre',
-    say: 'The centre is D4, two boxes past C3. A coin must land on it with the exact count. A coin never stops on D3.',
-    tap: 'Move a coin on exactly the count it needs to reach the centre.',
-    art: <GuideBoard coins={homeCoins(0)} marks={[{ at: cellCentre('D4'), label: 'Centre', tone: 'gold' }]} />,
-  },
-  {
-    title: 'Winning',
-    say: 'Bring all seven of your coins to the centre to finish. In a two-player game, the first to finish wins. With more players, the game goes on for each place, and the last player left is last. Each place gets a crown on the final screen.',
-    tap: 'Bring your coins home. The final screen shows every place.',
-    art: <div className="guide-card" aria-hidden="true"><span className="guide-crown">♛</span><p className="guide-note">1st, 2nd, 3rd, and so on: each finisher gets a crown.</p></div>,
-  },
-  {
-    title: 'One whole turn',
-    say: 'Throw. Use your numbers, one tap at a time. When none are left, or none can be used, your turn ends and the next player throws.',
-    tap: 'Throw, tap a coin, tap a number. Then the next player goes.',
-    art: (
-      <ol className="guide-flow" aria-hidden="true">
-        <li>Throw</li>
-        <li>Use a number (tap a coin)</li>
-        <li>Repeat until no numbers are left</li>
-        <li>The next player throws</li>
-      </ol>
-    ),
-  },
-  {
-    title: 'Menu and Home',
-    say: 'The ⋮ button opens the menu: the Log of every move, the invite link online, and New game. The home button in the corner goes back to the start. It asks first, and a local game in progress is lost if you leave.',
-    tap: 'You are ready. Press Start, or Pass and play.',
-    art: <div className="guide-card" aria-hidden="true"><span className="guide-menu">⋮</span><p className="guide-note">Menu: Log, invite link and New game. Home: back to the start.</p></div>,
+    title: 'Reach the centre',
+    rules: [10, 11, 12],
+    start: () => scene((c) => onTrack(c, 's0-c0', 44), [3, 4], 1),
+    throws: [],
+    say: (_my, done) =>
+      done
+        ? 'A coin in the centre. Bring all 7 there to win.'
+        : 'You have made a kill, so this coin may use the inner area. The centre needs the exact count: the 3 does not fit, so use the 4.',
+    done: (s) => coinAt(s, 's0-c0')?.pathIndex === FINISHED_INDEX,
   },
 ];
 
 export function HowToPlayGuide({ onBack, onRules, onStart, onPractice }: { onBack: () => void; onRules: () => void; onStart: () => void; onPractice?: () => void }) {
   const [index, setIndex] = useState(0);
-  const step = STEPS[index];
-  const last = STEPS.length - 1;
+  const chapter = CHAPTERS[index];
+  const [state, setState] = useState<GameState>(() => chapter.start());
+  const [throwNo, setThrowNo] = useState(0);
+  const [seedsKey, setSeedsKey] = useState(0);
+  const [myThrow, setMyThrow] = useState<MyThrow | null>(null);
+  const [showRule, setShowRule] = useState<number | null>(null);
+  const [showAll, setShowAll] = useState(false);
+  const finished = index >= CHAPTERS.length;
+
+  const done = !finished && chapter.done(state);
+  const last = CHAPTERS.length - 1;
+
+  const go = (next: number) => {
+    setIndex(next);
+    setState(next < CHAPTERS.length ? CHAPTERS[next].start() : createGame(TUTORIAL_CONFIG));
+    setThrowNo(0);
+    setMyThrow(null);
+    setSeedsKey((k) => k + 1);
+  };
+
+  // The opponent's turn plays itself: they throw a 2, which has no move, and it comes straight back to you.
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  useEffect(() => {
+    if (state.currentSeat === ME || state.phase !== 'AWAIT_THROW') return;
+    const timer = setTimeout(() => {
+      const r = applyAction(stateRef.current, { type: 'THROW', seat: 1, source: { kind: 'test', value: 2 } });
+      if (r.ok) setState(r.state);
+    }, 900);
+    return () => clearTimeout(timer);
+  }, [state]);
+
+  const canThrow = !finished && chapter.throws.length > throwNo && state.currentSeat === ME && state.phase === 'AWAIT_THROW';
+  const throwSeeds = () => {
+    const value = chapter.throws[throwNo];
+    const faces = facesFor(value);
+    const r = applyAction(state, { type: 'THROW', seat: ME, source: { kind: 'seeds', faces } });
+    if (!r.ok) return;
+    setState(r.state);
+    setMyThrow({ value, faces });
+    setThrowNo((n) => n + 1);
+    setSeedsKey((k) => k + 1);
+    play('seeds');
+  };
+
+  const options = useMemo(
+    () => (!finished && !done && state.phase === 'AWAIT_MOVE' && state.currentSeat === ME ? legalOptions(state, ME) : []),
+    [state, finished, done],
+  );
+  const legal = Object.fromEntries(options.map((m) => [m.coinId, m.destinationId]));
+  const tapCoin = (id: string) => {
+    const move = options.find((m) => m.coinId === id);
+    if (!move) return;
+    const r = applyAction(state, { ...actionForMove(move), seat: ME });
+    if (r.ok) {
+      setState(r.state);
+      play('tap');
+    }
+  };
+
+  const status = [...state.log].reverse().find((e) => e.seat === ME);
+
+  if (finished) {
+    return (
+      <main className="screen guide">
+        <h1>{t('How to play')}</h1>
+        <article className="guide-step guide-ready">
+          <h2><span className="guide-num">✓</span> {t('You are ready')}</h2>
+          <p className="guide-say">{t('That is the whole game: throw, move, kill, reach the centre. Any rule can be read again from the menu during a game.')}</p>
+        </article>
+        <div className="button-row guide-nav">
+          <button type="button" onClick={() => go(last)}>{t('Back')}</button>
+          <button type="button" className="btn-primary" onClick={onStart}>{t('Start playing')}</button>
+        </div>
+        <p className="muted small">
+          <button type="button" className="linkish" onClick={onRules}>{t('All rules')}</button>
+          {onPractice && <>{' · '}<button type="button" className="linkish" onClick={onPractice}>{t('Practice on the board')}</button></>}
+        </p>
+      </main>
+    );
+  }
+
   return (
     <main className="screen guide">
-      <h1>How to play</h1>
-      <p className="muted small">A short guided tour of your first game. Step {index + 1} of {STEPS.length}.</p>
-
-      <div className="guide-progress" role="group" aria-label="Steps">
-        {STEPS.map((s, i) => (
-          <button key={s.title} type="button" aria-label={`Step ${i + 1}: ${s.title}`} aria-current={i === index ? 'step' : undefined} onClick={() => setIndex(i)} />
+      <h1>{t('How to play')}</h1>
+      <div className="guide-progress" role="group" aria-label={t('Steps')}>
+        {CHAPTERS.map((c, i) => (
+          <button key={c.title} type="button" aria-label={`${t('Step {n}', { n: i + 1 })}: ${t(c.title)}`} aria-current={i === index ? 'step' : undefined} onClick={() => go(i)} />
         ))}
       </div>
 
       <article className="guide-step" key={index}>
         <h2>
-          <span className="guide-num">{index + 1}</span> {step.title}
+          <span className="guide-num">{index + 1}</span> {t(chapter.title)}
         </h2>
-        <div className="guide-art">{step.art}</div>
-        <p className="guide-say">{step.say}</p>
-        <p className="guide-tap">
-          <span className="guide-tap-label">What to do</span> {step.tap}
+        <p className="guide-rules">
+          {chapter.rules.map((n) => (
+            <button key={n} type="button" className="rule-chip" onClick={() => setShowRule(n)}>{t('Rule {n}', { n })}</button>
+          ))}
         </p>
+        <p className={`guide-say${done ? ' is-done' : ''}`} role="status">
+          {done ? '✓ ' : ''}
+          {t(chapter.say(myThrow, done))}
+        </p>
+
+        {status && (
+          <div className="guide-status" aria-live="polite">
+            <span className="feed-text">{tLog(status.text)}</span>
+            {status.rule !== undefined && (
+              <button type="button" className="rule-chip" onClick={() => setShowRule(status.rule!)}>{t('Rule {n}', { n: status.rule })}</button>
+            )}
+          </div>
+        )}
+
+        {myThrow && chapter.throws.length > 0 && (
+          <div className="guide-seeds" key={seedsKey}>
+            <SeedsRow faces={myThrow.faces} />
+            <span className={`guide-score${throwKind(myThrow.value) === 'power' ? ' is-power' : ''}`}>
+              {myThrow.value} · {throwKind(myThrow.value) === 'power' ? t('power') : t('normal')}
+            </span>
+          </div>
+        )}
+
+        {state.pending.length > 0 && state.phase === 'AWAIT_MOVE' && (
+          <p className="practice-numbers" aria-label={t('Your numbers')}>
+            {t('Your numbers')} {state.pending.map((n, i) => <span key={i} className="seq">{n}</span>)}
+          </p>
+        )}
+
+        {canThrow && (
+          <button type="button" className="throw-button guide-throw-btn" onClick={throwSeeds}>{t('Throw')}</button>
+        )}
+        <div className="guide-board">
+          <Board seats={BOARD_SEATS} coins={state.coins} degrees={TURNS * 90} legal={legal} hintCoinId={options[0]?.coinId ?? null} onCoinClick={options.length ? tapCoin : undefined} />
+        </div>
+
       </article>
 
       <div className="button-row guide-nav">
-        <button type="button" onClick={index === 0 ? onBack : () => setIndex(index - 1)}>
-          {index === 0 ? 'Home' : 'Back'}
+        <button type="button" onClick={index === 0 ? onBack : () => go(index - 1)}>
+          {index === 0 ? t('Home') : t('Back')}
         </button>
-        {index < last ? (
-          <button type="button" className="btn-primary" onClick={() => setIndex(index + 1)}>
-            Next
-          </button>
-        ) : (
-          <button type="button" className="btn-primary" onClick={onStart}>
-            Start playing
-          </button>
-        )}
+        <button type="button" className="btn-primary" disabled={!done} onClick={() => go(index + 1)}>
+          {index === last ? t('Finish') : t('Next')}
+        </button>
       </div>
       <p className="muted small">
-        Want the full list of rules? <button type="button" className="linkish" onClick={onRules}>Open the Rules</button>
-        {onPractice && (
-          <>
-            {' '}Or <button type="button" className="linkish" onClick={onPractice}>practice on the real board</button>.
-          </>
-        )}
+        <button type="button" className="linkish" onClick={onStart}>{t('Skip, start playing')}</button>
+        {' · '}
+        <button type="button" className="linkish" onClick={onRules}>{t('All rules')}</button>
+        {onPractice && <>{' · '}<button type="button" className="linkish" onClick={onPractice}>{t('Practice')}</button></>}
       </p>
+      {showRule !== null && !showAll && <RulePopup n={showRule} onClose={() => setShowRule(null)} onAll={() => setShowAll(true)} />}
+      {showRule !== null && showAll && <RulesSheet focus={showRule} onClose={() => { setShowAll(false); setShowRule(null); }} />}
     </main>
   );
 }

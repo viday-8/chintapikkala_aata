@@ -37,6 +37,7 @@ export function buildTeamSeats(layout: TeamLayout, botLevel: BotLevel = 'mixed',
     side: sides[seat],
     teamId: `T${slot + 1}`,
     members: layout.slots[slot].map(nameOf),
+    memberIds: [...layout.slots[slot]],
   }));
 }
 
@@ -66,7 +67,18 @@ export function buildLobbySeats(
       botLevel,
       side: sides[seat],
       teamId: teamMode ? `T${slot + 1}` : null,
-      ...(teamMode ? { members: members.map(namesOf) } : {}),
+      ...(teamMode ? { members: members.map(namesOf), memberIds: [...members] } : {}),
     };
   });
+}
+
+/**
+ * Team Up turn order within a team. Each team takes one turn at a time, and its members take turns in
+ * order: with two teams of two, the turns go P1 (team A), P3 (team B), P2 (team A), P4 (team B), P1 again.
+ * Returns the index (into the team's members) of the member who plays the seat's current or next turn.
+ */
+export function activeMemberIndex(seat: Pick<SeatConfig, 'members'>, teamTurns: readonly number[] | undefined, seatIndex: number): number {
+  const n = seat.members?.length ?? 0;
+  if (n < 2) return 0;
+  return (teamTurns?.[seatIndex] ?? 0) % n;
 }

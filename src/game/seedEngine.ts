@@ -4,9 +4,9 @@
 export type SeedFace = 'bright' | 'dark';
 
 export const SEED_COUNT = 7;
-/** Throw kinds, from the owner: normal 2, 3, 4 and power 5, 6, 7, 11, 12. */
+/** Throw kinds, from the owner: normal 2, 3, 4 and power 5, 6, 7, 11, 14. */
 export const NORMAL_THROWS: readonly number[] = [2, 3, 4];
-export const POWER_THROWS: readonly number[] = [5, 6, 7, 11, 12, 14];
+export const POWER_THROWS: readonly number[] = [5, 6, 7, 11, 14];
 
 /**
  * Confirmed by the owner (gate G2). The score is the number of CREAM ("bright") faces:

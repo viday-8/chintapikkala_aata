@@ -31,8 +31,8 @@ steps you took.
 | # | What I need | Blocks |
 |---|-------------|--------|
 | G1 | ~~Original board image~~ **Received** (`reference/board-reference.png`). Safe cells transcribed: D1, B2, F2, C3, E3, A4, D4, G4, C5, E5, B6, F6, D7. Please confirm on the physical board. | Task 1A.4 |
-| G2 | **Answered.** Score = number of cream faces: 0→14, 1→11, 2→2, 3→3, 4→4, 5→5, 6→6, 7→7. 14 is a power throw that draws 3. **Open:** kinds of 12 (power, assumed) and draw counts of 5, 6, 7, 12 (assumed 1 each). | Task 1B.3 |
-| G3 | Throw values confirmed: normal 2, 3, 4; power 5, 6, 7, 11, 12 (random, uniform placeholder). Power throws draw coins onto the start cell or move coins. 11 draws 2 (confirmed). **Open:** how many coins 5, 6, 7 and 12 draw (assumed 1 each); extra turns. **New gap:** with no throw of 1, a coin on C4 can never reach C3, so a player with a coin stuck there can never win (see simulation stalls). | Task 1B.5 and 1B.8 |
+| G2 | **Answered.** Score = number of cream faces: 0→14, 1→11, 2→2, 3→3, 4→4, 5→5, 6→6, 7→7. 14 is a power throw that draws 3. **Open:** draw counts of 5, 6, 7 (assumed 1 each). 12 cannot be thrown. | Task 1B.3 |
+| G3 | Throw values confirmed: normal 2, 3, 4; power 5, 6, 7, 11, 14 (random, uniform placeholder). Power throws draw coins onto the start cell or move coins. 11 draws 2 (confirmed). **Open:** how many coins 5, 6 and 7 draw (assumed 1 each); extra turns. **New gap:** with no throw of 1, a coin on C4 can never reach C3, so a player with a coin stuck there can never win (see simulation stalls). | Task 1B.5 and 1B.8 |
 | G4 | Whether the other seats' routes are rotations of Player 1's route (and the seat/home mapping for 2–3 players) | Task 1B.12 |
 | G5 | Team Up rules (coin count, turns, teammate capture, victory) | Phase 3 only; Team Up stays "rules pending" until then |
 

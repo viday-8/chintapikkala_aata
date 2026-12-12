@@ -281,7 +281,7 @@ describe('Randomised full games (robustness)', () => {
 
   /** True when no seat has any legal action for any possible throw. */
   function isStalled(game: GameState): boolean {
-    return [2, 3, 4, 5, 6, 7, 11, 12].every((value) =>
+    return [2, 3, 4, 5, 6, 7, 11, 14].every((value) =>
       game.config.seats.every((seat) => legalMovesFor(game, seat.seat, value).length === 0),
     );
   }

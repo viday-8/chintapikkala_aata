@@ -83,7 +83,7 @@ describe('Seed engine (PRD 6.2)', () => {
 
 describe('Entry rules (PRD 6.3, pending gate G3)', () => {
   it('only the confirmed entry values can bring a coin out', () => {
-    for (const v of [5, 6, 7, 11, 12]) expect(canEnterWith(v, DEFAULT_ENTRY_POLICY)).toBe(true);
+    for (const v of [5, 6, 7, 11]) expect(canEnterWith(v, DEFAULT_ENTRY_POLICY)).toBe(true);
     for (const v of [2, 3, 4, 8, 9, 10]) expect(canEnterWith(v, DEFAULT_ENTRY_POLICY)).toBe(false);
   });
 });
@@ -119,13 +119,13 @@ describe('Movement and occupancy (PRD 6.4, 6.5, 6.6, 7.2)', () => {
     expect(m14?.to).toBe(nearest(6));
   });
 
-  it('draws 1 coin for 5, 6, 7 and 12, and 2 coins for 11', () => {
+  it('draws 1 coin for 5, 6 and 7, and 2 coins for 11', () => {
     const game = makeGame({ total: 2, humans: 1 });
     expect(drawMove(game, 0, 5)?.draws).toHaveLength(1);
     expect(drawMove(game, 0, 6)?.draws).toHaveLength(1);
     expect(drawMove(game, 0, 7)?.draws).toHaveLength(1);
     expect(drawMove(game, 0, 11)?.draws).toHaveLength(2);
-    expect(drawMove(game, 0, 12)?.draws).toHaveLength(1);
+    expect(drawMove(game, 0, 12)).toBeNull(); // 12 cannot be thrown
     expect(drawMove(game, 0, 3)).toBeNull(); // normal throws never draw
   });
 

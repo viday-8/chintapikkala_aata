@@ -88,7 +88,11 @@ export function drawMove(state: GameState, seat: number, value: number): Move | 
   if (count === 0) return null;
   const route = routeOfSeat(state.config, seat);
   const entry = route[0];
-  const homeCoins = coinsOfSeat(state, seat).filter((c) => c.state === 'HOME');
+  // Coins that have never come out go first. A killed coin back at home has been drawn before, so it must
+  // not take the place of a coin still waiting for its first draw (that would keep the red dot on).
+  const homeCoins = coinsOfSeat(state, seat)
+    .filter((c) => c.state === 'HOME')
+    .sort((a, b) => Number(a.everDrawn === true) - Number(b.everDrawn === true));
 
   if (homeCoins.length === 1 && SINGLE_COIN_TO_SAFE_VALUES.includes(value)) {
     // The coin comes out and walks 6 steps to the nearest X cell, rather than stopping on the home place.

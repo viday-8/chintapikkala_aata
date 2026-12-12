@@ -86,3 +86,20 @@ describe('Online board screen (lobby)', () => {
     expect(() => lobbyRoom(5, 1, true)).toThrow();
   });
 });
+
+describe('Online Team Up: teammates take turns', () => {
+  it('a teammate whose turn it is not is refused', () => {
+    const room = lobbyRoom(4, 2, true);
+    const ann = room.join(undefined, 'Ann');
+    const bob = room.join(undefined, 'Bob');
+    const cy = room.join(undefined, 'Cy');
+    const di = room.join(undefined, 'Di');
+    if (!ann.ok || !bob.ok || !cy.ok || !di.ok) throw new Error('join failed');
+    expect(room.startGame(ann.token).ok).toBe(true);
+    const throwBy = (token: string) => room.actionFor(token, room.state().version, { type: 'THROW', source: { kind: 'seeds', faces: [] } });
+    // Team 1 is Ann and Bob. Ann goes first: Bob is refused.
+    const early = throwBy(bob.token);
+    expect(early.ok).toBe(false);
+    expect(!early.ok && early.error).toMatch(/Ann/);
+  });
+});

@@ -3,6 +3,7 @@ import type { Coin } from '../game/types';
 import { commentate } from '../game/commentary';
 import { Board, type BoardSeat } from './Board';
 import { t } from '../i18n';
+import { tCommentary } from '../i18n/logText';
 
 /** One step of the game, kept so it can be watched again. Only what the board and the caption need. */
 export interface ReplayFrame {
@@ -66,7 +67,7 @@ export function Replay({ frames, seats, colors, onClose }: { frames: ReplayFrame
         <div className="replay-board">
           <Board seats={seats} coins={frame.coins} />
         </div>
-        <p className="replay-caption" style={{ color }} aria-live="polite">{commentate(frame.caption, index)}</p>
+        <p className="replay-caption" style={{ color }} aria-live="polite">{commentate(frame.caption, index, tCommentary)}</p>
         <div className="replay-controls">
           <button
             type="button"

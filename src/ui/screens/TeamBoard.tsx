@@ -1,6 +1,8 @@
 import { useMemo, useState, type DragEvent } from 'react';
+import { loadProfiles } from '../../persist/store';
 import { autoSplit, MAX_TEAM_PLAYERS, MAX_TEAM_SIZE, MIN_TEAM_PLAYERS, MIN_TEAM_SIZE, movePlayer, teamLayoutProblems, teamSetupProblems, type TeamLayout } from '../../game/teamLayout';
 import type { OnlineSetup } from '../../net/protocol';
+import { t } from '../../i18n';
 
 export interface TeamChip {
   player: number;
@@ -28,7 +30,7 @@ export function TeamBoard({ layout, chips, canMove, onMove }: TeamBoardProps) {
   const [picked, setPicked] = useState<number | null>(null);
   const [over, setOver] = useState<number | null>(null);
   const chipOf = (p: number) => chips.find((c) => c.player === p);
-  const labelOf = (p: number) => chipOf(p)?.label ?? `Player ${p + 1}`;
+  const labelOf = (p: number) => chipOf(p)?.label ?? t('Player {n}', { n: p + 1 });
   const shortOf = (p: number) => chipOf(p)?.short ?? labelOf(p).charAt(0).toUpperCase();
 
   const dropOn = (slot: number) => (e: DragEvent) => {
@@ -47,7 +49,7 @@ export function TeamBoard({ layout, chips, canMove, onMove }: TeamBoardProps) {
           <section
             key={slot}
             className={`team-slot${members.length === 0 ? ' is-empty' : ''}${full ? ' is-full' : ''}${over === slot ? ' is-over' : ''}`}
-            aria-label={`Team ${slot + 1}, ${members.length} of ${layout.teamSize}`}
+            aria-label={t('Team {n}, {m} of {size}', { n: slot + 1, m: members.length, size: layout.teamSize })}
             onDragOver={(e) => e.preventDefault()}
             onDragEnter={() => setOver(slot)}
             onDragLeave={() => setOver((o) => (o === slot ? null : o))}
@@ -71,7 +73,7 @@ export function TeamBoard({ layout, chips, canMove, onMove }: TeamBoardProps) {
                     draggable={canMove(p)}
                     className={`coin-token${picked === p ? ' is-picked' : ''}${chipOf(p)?.open ? ' is-open' : ''}`}
                     title={labelOf(p)}
-                    aria-label={`${labelOf(p)}, team ${slot + 1}`}
+                    aria-label={t('{name}, team {n}', { name: labelOf(p), n: slot + 1 })}
                     aria-pressed={picked === p}
                     disabled={!canMove(p)}
                     onDragStart={(e) => e.dataTransfer.setData('text/plain', String(p))}
@@ -84,12 +86,12 @@ export function TeamBoard({ layout, chips, canMove, onMove }: TeamBoardProps) {
                   </button>
                 </li>
               ))}
-              {members.length === 0 && <li className="team-empty-note">Drop here</li>}
+              {members.length === 0 && <li className="team-empty-note">{t('Drop here')}</li>}
             </ul>
           </section>
         );
       })}
-      <p className="team-hint">Drag a coin to another team, or tap a coin and then a team.</p>
+      <p className="team-hint">{t('Drag a coin to another team, or tap a coin and then a team.')}</p>
     </div>
   );
 }
@@ -106,10 +108,10 @@ interface RoomSetupProps {
 function Stepper({ label, value, min, max, onChange }: { label: string; value: number; min: number; max: number; onChange: (v: number) => void }) {
   return (
     <div className="setup-stepper">
-      <span className="setup-stepper-label">{label}</span>
-      <button type="button" aria-label={`Fewer ${label.toLowerCase()}`} disabled={value <= min} onClick={() => onChange(value - 1)}>−</button>
-      <output aria-label={label}>{value}</output>
-      <button type="button" aria-label={`More ${label.toLowerCase()}`} disabled={value >= max} onClick={() => onChange(value + 1)}>+</button>
+      <span className="setup-stepper-label">{t(label)}</span>
+      <button type="button" aria-label={t('Fewer {what}', { what: t(label).toLowerCase() })} disabled={value <= min} onClick={() => onChange(value - 1)}>−</button>
+      <output aria-label={t(label)}>{value}</output>
+      <button type="button" aria-label={t('More {what}', { what: t(label).toLowerCase() })} disabled={value >= max} onClick={() => onChange(value + 1)}>+</button>
     </div>
   );
 }
@@ -127,7 +129,7 @@ export function RoomSetup({ onContinue, busy, mode: lockedMode }: RoomSetupProps
   return (
     <div className="room-setup">
       {lockedMode === 'team' ? null : (
-        <div className="setup-modes" role="radiogroup" aria-label="Game type">
+        <div className="setup-modes" role="radiogroup" aria-label={t('Game type')}>
           <button
             type="button"
             role="radio"
@@ -138,12 +140,12 @@ export function RoomSetup({ onContinue, busy, mode: lockedMode }: RoomSetupProps
               setPlayers((p) => Math.min(p, 4));
             }}
           >
-            Standard
-            <small>2 to 4 players, each alone</small>
+            {t('Standard')}
+            <small>{t('2 to 4 players, each alone')}</small>
           </button>
           <button type="button" role="radio" aria-checked={mode === 'team'} className={`setup-mode${mode === 'team' ? ' is-on' : ''}`} onClick={() => { setMode('team'); setPlayers((p) => Math.max(p, MIN_TEAM_PLAYERS)); }}>
-            Team Up
-            <small>3 to 8 players, 2 to 4 teams</small>
+            {t('Team Up')}
+            <small>{t('3 to 8 players, 2 to 4 teams')}</small>
           </button>
         </div>
       )}
@@ -154,7 +156,7 @@ export function RoomSetup({ onContinue, busy, mode: lockedMode }: RoomSetupProps
           <Stepper label="Per team" value={teamSize} min={MIN_TEAM_SIZE} max={MAX_TEAM_SIZE} onChange={setTeamSize} />
         </div>
       </div>
-      <p className="setup-note">You choose the teams on the next screen. Each player moves themselves.</p>
+      <p className="setup-note">{t('You choose the teams on the next screen. Each player moves themselves.')}</p>
 
       {problems.length > 0 && <p role="alert" className="online-error">{problems[0]}</p>}
 
@@ -164,7 +166,7 @@ export function RoomSetup({ onContinue, busy, mode: lockedMode }: RoomSetupProps
         disabled={busy || problems.length > 0}
         onClick={() => onContinue(mode === 'standard' ? { mode: 'standard', players: players as 2 | 3 | 4 } : { mode: 'team', players, teamSize })}
       >
-        Continue
+        {t('Continue')}
       </button>
     </div>
   );
@@ -172,7 +174,10 @@ export function RoomSetup({ onContinue, busy, mode: lockedMode }: RoomSetupProps
 
 /* ───────── Team Up on one device: set up the teams, then pass the device ───────── */
 
-export function LocalTeamSetup({ onStart, busy }: { onStart: (layout: TeamLayout) => void; busy: boolean }) {
+export function LocalTeamSetup({ onStart, busy }: { onStart: (layout: TeamLayout, names: string[]) => void; busy: boolean }) {
+  const [names, setNames] = useState<string[]>(() => Array.from({ length: MAX_TEAM_PLAYERS }, () => ''));
+  const profiles = useMemo(() => loadProfiles(), []);
+  const nameOf = (p: number) => names[p]?.trim() || t('Player {n}', { n: p + 1 });
   const [players, setPlayers] = useState(4);
   const [teamSize, setTeamSize] = useState(2);
   const [manual, setManual] = useState<TeamLayout | null>(null);
@@ -180,18 +185,39 @@ export function LocalTeamSetup({ onStart, busy }: { onStart: (layout: TeamLayout
   const shown = manual ?? layout;
   const teamsInUse = shown.slots.filter((s) => s.length > 0).length;
   const problems = [...teamSetupProblems(players, teamSize), ...teamLayoutProblems(shown, players)];
-  if (problems.length === 0 && teamsInUse < 2) problems.push('Put players in at least two teams.');
-  const chips: TeamChip[] = Array.from({ length: players }, (_, p) => ({ player: p, label: `Player ${p + 1}`, short: String(p + 1) }));
+  if (problems.length === 0 && teamsInUse < 2) problems.push(t('Put players in at least two teams.'));
+  const chips: TeamChip[] = Array.from({ length: players }, (_, p) => ({ player: p, label: nameOf(p), short: String(p + 1) }));
 
   return (
     <div className="room-setup">
       <Stepper label="Players" value={players} min={MIN_TEAM_PLAYERS} max={MAX_TEAM_PLAYERS} onChange={(v) => { setPlayers(v); setManual(null); }} />
       <Stepper label="Per team" value={teamSize} min={MIN_TEAM_SIZE} max={MAX_TEAM_SIZE} onChange={(v) => { setTeamSize(v); setManual(null); }} />
       <TeamBoard layout={shown} chips={chips} canMove={() => true} onMove={(player, toSlot) => { const next = movePlayer(shown, player, toSlot); if (next) setManual(next); }} />
-      <p className="setup-note">Each team plays as one side: it shares its seven coins and takes one turn at a time. The device passes from team to team.</p>
+      <div className="team-names" aria-label={t('Player names')}>
+        {Array.from({ length: players }, (_, p) => (
+          <label key={p} className="team-name-field">
+            <span className="team-name-num" aria-hidden="true">{p + 1}</span>
+            <input
+              type="text"
+              list="team-profile-names"
+              maxLength={20}
+              value={names[p]}
+              placeholder={t('Player {n}', { n: p + 1 })}
+              aria-label={t('Name for player {n}', { n: p + 1 })}
+              onChange={(e) => setNames((prev) => prev.map((n, i) => (i === p ? e.target.value : n)))}
+            />
+          </label>
+        ))}
+        <datalist id="team-profile-names">
+          {profiles.map((n) => (
+            <option key={n} value={n} />
+          ))}
+        </datalist>
+      </div>
+      <p className="setup-note">{t('Each team plays as one side: it shares its seven coins and takes one turn at a time. The device passes from team to team.')}</p>
       {problems.length > 0 && <p role="alert" className="online-error">{problems[0]}</p>}
-      <button type="button" className="btn-primary start-big" disabled={busy || problems.length > 0} onClick={() => onStart(shown)}>
-        Start game
+      <button type="button" className="btn-primary start-big" disabled={busy || problems.length > 0} onClick={() => onStart(shown, Array.from({ length: players }, (_, p) => nameOf(p)))}>
+        {t('Start game')}
       </button>
     </div>
   );

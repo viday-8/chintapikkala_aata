@@ -3,10 +3,10 @@ import type { ClientMessage, ServerMessage } from '../../src/net/protocol';
 import { BUILTIN_ALLOWED, isReaction, type AllowedReactions } from '../../src/game/reactions';
 import { cleanChatText } from '../../src/net/chat';
 
-/** Rooms with no activity for this long are deleted (PRD 11.5). */
-const IDLE_MS = 24 * 60 * 60 * 1000;
 /** Bots play instantly. */
 const BOT_DELAY_MS = 0;
+/** How long the game waits for a player who left before it plays their turn (ms). */
+const ABSENT_GRACE_MS = 8000;
 const STORAGE_KEY = 'room';
 /** Minimum time between chat messages from one player (ms). */
 const CHAT_MIN_GAP_MS = 400;
@@ -71,7 +71,7 @@ export class GameRoom {
   private async save(): Promise<void> {
     if (!this.room) return;
     await this.ctx.storage.put(STORAGE_KEY, this.room.snapshot());
-    await this.ctx.storage.setAlarm(Date.now() + IDLE_MS);
+    await this.ctx.storage.setAlarm(this.room.expiryAt());
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -135,7 +135,7 @@ export class GameRoom {
     }
 
     if (message.type === 'join') {
-      const joined = room.join(message.token, message.name);
+      const joined = room.join(message.token, message.name, Date.now(), this.connectedTokens());
       if (!joined.ok) {
         this.send(ws, { type: 'error', message: joined.error });
         return;
@@ -161,6 +161,8 @@ export class GameRoom {
       const now = Date.now();
       if (now - (this.reactAt.get(ws) ?? 0) < REACT_MIN_GAP_MS) return;
       this.reactAt.set(ws, now);
+      room.touch(now);
+      await this.save();
       this.reactionId += 1;
       // Sent to every joined player. Nothing is stored.
       const event: ServerMessage = { type: 'reaction', id: this.reactionId, seat: who.seat, name: who.name, reaction: message.reaction };
@@ -219,6 +221,8 @@ export class GameRoom {
         return;
       }
       this.chatAt.set(ws, now);
+      room.touch(now);
+      await this.save();
       // Relayed to every joined player. Nothing is saved.
       const event: ServerMessage = { type: 'chat', seat: who.seat, name: who.name, text };
       for (const [socket, token] of this.sessions) {
@@ -253,19 +257,23 @@ export class GameRoom {
       this.ensureBotTurn();
     }
     this.broadcast();
+    this.ensureBotTurn();
   }
 
   private ensureBotTurn(): void {
-    if (this.botTimer || !this.room?.needsBotStep()) return;
+    const connected = this.connectedTokens();
+    if (this.botTimer || !this.room?.needsBotStep(connected)) return;
+    // A player who left gets a short moment to come back before the game plays for them.
+    const delay = this.room.nextStepIsAbsent(connected) ? ABSENT_GRACE_MS : BOT_DELAY_MS;
     this.botTimer = setTimeout(() => {
       this.botTimer = null;
       void this.runBotStep();
-    }, BOT_DELAY_MS);
+    }, delay);
   }
 
   private async runBotStep(): Promise<void> {
     const room = await this.load();
-    if (!room || !room.botStep()) return;
+    if (!room || !room.botStep(Date.now(), this.connectedTokens())) return;
     await this.save();
     this.broadcast();
     this.ensureBotTurn();
@@ -281,6 +289,8 @@ export class GameRoom {
       waitingFor: room.waitingFor(),
       lobby: room.lobbyView() ?? undefined,
       rematch: room.rematchView(this.connectedTokens()) ?? undefined,
+      offlineSeats: room.offlineSeats(this.connectedTokens()),
+      stalled: room.stalled(this.connectedTokens()),
       serverNow: Date.now(),
     };
     for (const ws of this.sessions.keys()) this.send(ws, message);
@@ -295,9 +305,17 @@ export class GameRoom {
   }
 
   async alarm(): Promise<void> {
-    // Idle room: delete its state and close connections.
+    // Not yet time (the room was active since the alarm was set): wait again.
+    const room = await this.load();
+    if (room && Date.now() < room.expiryAt()) {
+      await this.ctx.storage.setAlarm(room.expiryAt());
+      return;
+    }
+    // Idle room: tell the players, then delete its state and close connections.
+    const reason = room?.closingReason() ?? 'The room expired.';
     for (const ws of this.sessions.keys()) {
       try {
+        this.send(ws, { type: 'closed', reason });
         ws.close(1000, 'Room expired');
       } catch {
         // Already closed.

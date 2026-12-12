@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { t } from '../i18n';
 
 /** Small line icons for the menus, so every entry has a picture as well as its name. */
 const PATHS: Record<string, ReactNode> = {
@@ -9,6 +10,8 @@ const PATHS: Record<string, ReactNode> = {
       <path d="M5 19.5c.9-3.7 3.5-5.5 7-5.5s6.1 1.8 7 5.5" />
     </>
   ),
+  pause: <path d="M8 5v14M16 5v14" />,
+  rules: <path d="M5 4.5h8.5a3 3 0 0 1 3 3V20H8a3 3 0 0 1-3-3V4.5zM5 17a3 3 0 0 1 3-3h8.5M9 8.5h4.5" />,
   analytics: <path d="M5 19.5V11M10 19.5V5M15 19.5v-6.5M20 19.5V9" />,
   reactions: (
     <>
@@ -62,7 +65,7 @@ export function MenuItem({ icon, label, onClick, expanded, danger }: { icon: Men
   return (
     <button type="button" className={`menu-item${danger ? ' is-danger' : ''}`} onClick={onClick} aria-expanded={expanded}>
       <MenuIcon name={icon} />
-      <span>{label}</span>
+      <span>{t(label)}</span>
     </button>
   );
 }

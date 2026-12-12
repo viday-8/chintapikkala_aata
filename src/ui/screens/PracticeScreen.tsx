@@ -1,49 +1,17 @@
 import { useMemo, useState } from 'react';
-import { Board, type BoardSeat } from '../Board';
-import { isSafeCell, HOME_SIDE_TURNS } from '../../game/boardConfig';
-import { routeOfSeat } from '../../game/boardState';
-import { DEFAULT_ENTRY_POLICY, DEFAULT_EXTRA_TURN_POLICY } from '../../game/entryEngine';
+import { Board } from '../Board';
 import { applyAction, createGame } from '../../game/gameEngine';
 import { actionForMove, legalOptions } from '../../game/movementEngine';
 import { FINISHED_INDEX } from '../../game/pathConfig';
-import { buildSeats } from '../../game/playerConfig';
 import { rollSeeds, throwKind } from '../../game/seedEngine';
-import type { Coin, GameConfig, GameState } from '../../game/types';
-import { normaliseTurns } from '../../game/coords';
+import type { GameState } from '../../game/types';
+import { BOARD_SEATS, MY_ROUTE, OPP_ROUTE, ME, TURNS, TUTORIAL_CONFIG, onTrack, plainIndex, safeIndex, scene } from './tutorialScene';
 import { play } from '../sound';
 import { t } from '../../i18n';
 
 /* ───────── Practice: hands-on lessons on the real board, with the real rules ───────── */
 
-const CONFIG: GameConfig = {
-  seats: buildSeats({ totalSeats: 2, humanCount: 2, names: ['You', 'Opponent'], botLevel: 'mixed', teamMode: false }),
-  entryPolicy: DEFAULT_ENTRY_POLICY,
-  extraTurnPolicy: DEFAULT_EXTRA_TURN_POLICY,
-  allowTestThrows: true,
-  passDevice: false,
-  teamMode: false,
-};
-
-const ME = 0;
-const BOARD_SEATS: BoardSeat[] = CONFIG.seats.map((s) => ({ seat: s.seat, name: s.name, side: s.side }));
-/** Quarter turns that bring your home to the bottom, as in a real game. */
-const TURNS = normaliseTurns(HOME_SIDE_TURNS.bottom - HOME_SIDE_TURNS[CONFIG.seats[ME].side]);
-const MY_ROUTE = routeOfSeat(CONFIG, ME);
-const OPP_ROUTE = routeOfSeat(CONFIG, 1);
-
-/** A game where you must use the given numbers, with some coins placed where the lesson needs them. */
-function scene(place: (coins: Coin[]) => Coin[], pending: number[], kills = 0): GameState {
-  const base = createGame(CONFIG);
-  return { ...base, captures: [kills, 0], coins: place(base.coins), phase: 'AWAIT_MOVE', pending, turnThrows: pending, rolling: false };
-}
-
-const onTrack = (coins: Coin[], id: string, pathIndex: number): Coin[] =>
-  coins.map((c) => (c.id === id ? { ...c, state: 'ON_BOARD' as const, pathIndex, everDrawn: true } : c));
-
-/** Your index of the first safe (X) cell from `from` on. */
-const safeIndex = (from: number) => MY_ROUTE.findIndex((id, i) => i >= from && isSafeCell(id));
-/** Your index of the first ordinary cell from `from` on. */
-const plainIndex = (from: number) => MY_ROUTE.findIndex((id, i) => i >= from && !isSafeCell(id));
+const CONFIG = TUTORIAL_CONFIG;
 
 interface Lesson {
   title: string;
@@ -164,18 +132,18 @@ export function PracticeScreen({ onBack, onGuide, onStart }: { onBack: () => voi
   return (
     <main className="screen practice">
       <h1>{t('Practice')}</h1>
-      <p className="muted small">Real rules, real board. Lesson {index + 1} of {LESSONS.length}.</p>
-      <div className="guide-progress" role="group" aria-label="Lessons">
+      <p className="muted small">{t('Real rules, real board. Lesson {n} of {total}.', { n: index + 1, total: LESSONS.length })}</p>
+      <div className="guide-progress" role="group" aria-label={t('Lessons')}>
         {LESSONS.map((l, i) => (
-          <button key={l.title} type="button" aria-label={`Lesson ${i + 1}: ${l.title}`} aria-current={i === index ? 'step' : undefined} onClick={() => go(i)} />
+          <button key={l.title} type="button" aria-label={`${t('Lesson {n}', { n: i + 1 })}: ${t(l.title)}`} aria-current={i === index ? 'step' : undefined} onClick={() => go(i)} />
         ))}
       </div>
 
       <article className="practice-card" key={`${index}-${attempt}`}>
         <h2>
-          <span className="guide-num">{index + 1}</span> {lesson.title}
+          <span className="guide-num">{index + 1}</span> {t(lesson.title)}
         </h2>
-        <p className="guide-say">{lesson.say}</p>
+        <p className="guide-say">{t(lesson.say)}</p>
         <div className="practice-board">
           <Board
             seats={BOARD_SEATS}
@@ -189,21 +157,21 @@ export function PracticeScreen({ onBack, onGuide, onStart }: { onBack: () => voi
         {lesson.setup === null ? (
           <div className="practice-throw">
             <button type="button" className="btn-primary" onClick={throwSeeds}>
-              Throw
+              {t('Throw')}
             </button>
             {thrown && (
               <p className="practice-result" role="status">
-                You threw <strong>{thrown.value}</strong> · {throwKind(thrown.value) === 'power' ? 'a power number: throw again!' : 'a normal number'}
+                {t('You threw')} <strong>{thrown.value}</strong> · {throwKind(thrown.value) === 'power' ? t('a power number: throw again!') : t('a normal number')}
               </p>
             )}
           </div>
         ) : (
-          <p className="practice-numbers" aria-label="Your numbers">
-            Your numbers {lesson.setup().pending.map((n, i) => <span key={i} className="seq">{n}</span>)}
+          <p className="practice-numbers" aria-label={t('Your numbers')}>
+            {t('Your numbers')} {lesson.setup().pending.map((n, i) => <span key={i} className="seq">{n}</span>)}
           </p>
         )}
         <p className={completed ? 'practice-praise is-done' : 'guide-tap'} role="status">
-          {completed ? `✓ ${lesson.praise}` : <><span className="guide-tap-label">What to do</span> {lesson.tap}</>}
+          {completed ? `✓ ${t(lesson.praise)}` : <><span className="guide-tap-label">{t('What to do')}</span> {t(lesson.tap)}</>}
         </p>
       </article>
 
@@ -227,7 +195,7 @@ export function PracticeScreen({ onBack, onGuide, onStart }: { onBack: () => voi
         )}
       </div>
       <p className="muted small">
-        Prefer reading? <button type="button" className="linkish" onClick={onGuide}>Open the guided tour</button>
+        {t('Prefer reading?')} <button type="button" className="linkish" onClick={onGuide}>{t('Open the guided tour')}</button>
       </p>
     </main>
   );

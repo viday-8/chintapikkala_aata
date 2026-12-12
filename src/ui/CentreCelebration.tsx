@@ -10,6 +10,10 @@ interface CentreCelebrationProps {
   seat: number;
   name: string;
   color: string;
+  /** Where it plays: on the player's card, or in the middle of the board (in the player's colour). */
+  place?: 'card' | 'board';
+  /** Board only: how many of the player's coins are now at the centre. */
+  count?: number;
   /** Called when the celebration has finished, so it can be removed. */
   onDone: () => void;
 }
@@ -22,14 +26,22 @@ function cardCentre(seat: number): { x: number; y: number } {
   return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
 }
 
+/** Centre of the board on screen (px), or the middle of the window if the board is not there. */
+function boardCentre(): { x: number; y: number } {
+  const board = document.querySelector<HTMLElement>('.board-wrap');
+  if (!board) return { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+  const r = board.getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+}
+
 /**
  * A coin reached the centre: confetti bursts from the player's card and "Reached the centre!"
  * rises above it. Pure CSS animation, so it stays light. Reduced motion shows only the words.
  */
-export function CentreCelebration({ seat, name, color, onDone }: CentreCelebrationProps) {
+export function CentreCelebration({ seat, name, color, place = 'card', count, onDone }: CentreCelebrationProps) {
   const doneRef = useRef(onDone);
   doneRef.current = onDone;
-  const at = useMemo(() => cardCentre(seat), [seat]);
+  const at = useMemo(() => (place === 'board' ? boardCentre() : cardCentre(seat)), [seat, place]);
   const pieces = useMemo(
     () =>
       Array.from({ length: PIECES }, (_, i) => {
@@ -51,7 +63,11 @@ export function CentreCelebration({ seat, name, color, onDone }: CentreCelebrati
   }, []);
 
   return (
-    <div className="centre-celebration" style={{ left: at.x, top: at.y }} role="status" aria-live="polite">
+    <div
+      className={`centre-celebration${place === 'board' ? ' on-board' : ''}`}
+      style={{ left: at.x, top: at.y }}
+      {...(place === 'card' ? { role: 'status', 'aria-live': 'polite' as const } : { 'aria-hidden': true })}
+    >
       {pieces.map((p, i) => (
         <span
           key={i}
@@ -66,8 +82,9 @@ export function CentreCelebration({ seat, name, color, onDone }: CentreCelebrati
           }
         />
       ))}
+      {place === 'board' && <span className="celebrate-ring" style={{ borderColor: color }} />}
       <span className="celebrate-word" style={{ color }}>
-        {name} reached the centre!
+        {place === 'board' ? (count !== undefined ? `${count} in the centre!` : 'Centre!') : `${name} reached the centre!`}
       </span>
     </div>
   );

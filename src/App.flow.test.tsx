@@ -1,10 +1,12 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import App from './App';
+import { saveSession } from './admin/session';
 import { ErrorBoundary } from './ui/ErrorBoundary';
 import { BoardPreviewScreen } from './ui/screens/InfoScreens';
 
 beforeEach(() => {
   window.localStorage.clear();
+  saveSession(null);
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 
@@ -43,7 +45,15 @@ describe('Screens from home to a game', () => {
     expect(screen.getByRole('button', { name: 'Start game' })).toBeEnabled();
   });
 
-  it('the error screen appears on a deliberate crash (developer menu)', () => {
+  it('developer tools are for the admin account only', () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(screen.queryByRole('button', { name: 'Test the error screen' })).toBeNull();
+    expect(screen.queryByText('Test mode on by default')).toBeNull();
+  });
+
+  it('the error screen appears on a deliberate crash (developer menu, admin)', () => {
+    saveSession({ token: 't', user: 'admin', expiresAt: Date.now() + 3600_000, role: 'admin' });
     render(
       <ErrorBoundary>
         <App />
@@ -53,6 +63,7 @@ describe('Screens from home to a game', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     fireEvent.click(screen.getByRole('button', { name: 'Test the error screen' }));
     expect(screen.getByRole('alert')).toHaveTextContent('Something went wrong');
+    saveSession(null);
   });
   it('draws Player 1\'s route with 47 numbered cells and passes the route check', () => {
     render(<BoardPreviewScreen onBack={() => {}} />);

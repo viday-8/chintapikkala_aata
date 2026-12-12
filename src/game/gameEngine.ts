@@ -1,3 +1,4 @@
+import { RULE_OF } from './rules';
 import { grantsExtraTurn } from './entryEngine';
 import { legalMovesFor, legalOptions, computeMove, drawMove, mustDraw, pivotEntryCounts } from './movementEngine';
 import { isThrowValue, scoreSeeds, SEED_COUNT, isValidSeedResult, throwKind } from './seedEngine';
@@ -90,8 +91,8 @@ function bump(state: GameState, field: keyof GameStats, seat: number): GameState
   return { ...state, stats: { ...stats, [field]: stats[field].map((n, i) => (i === seat ? n + 1 : n)) } };
 }
 
-function addLog(state: GameState, text: string, seat: number | null): GameState {
-  const entry: LogEntry = { text, seat };
+function addLog(state: GameState, text: string, seat: number | null, rule?: number): GameState {
+  const entry: LogEntry = rule === undefined ? { text, seat } : { text, seat, rule };
   const log = [...state.log, entry].slice(-MAX_LOG_ENTRIES);
   return { ...state, log };
 }
@@ -109,14 +110,14 @@ function finishIfWon(state: GameState): GameState {
     if (finishedCount(state, seat.seat) < COINS_PER_SEAT) continue;
     placings = [...placings, seat.seat];
     const place = placings.length;
-    next = addLog(next, `${seat.name} finished ${ordinal(place)}.`, seat.seat);
+    next = addLog(next, `${seat.name} finished ${ordinal(place)}.`, seat.seat, RULE_OF.win);
   }
   if (placings.length === before.length) return state;
   const remaining = state.config.seats.map((s) => s.seat).filter((s) => !placings.includes(s));
   if (remaining.length > 1) return { ...next, placings };
   placings = [...placings, ...remaining];
   const winner = placings[0];
-  const named = addLog({ ...next, placings }, `${seatOf(state, winner).name} wins the game!`, winner);
+  const named = addLog({ ...next, placings }, `${seatOf(state, winner).name} wins the game!`, winner, RULE_OF.win);
   return {
     ...named,
     phase: 'GAME_OVER',
@@ -145,8 +146,13 @@ function endTurn(state: GameState): GameState {
     next = nextSeat(state.config, next);
   }
   const pass = needsPassDevice(state.config, next, state.lastHumanSeat);
+  // Team Up: the team that just finished moves on to its next member for its next turn.
+  const teamTurns = state.config.teamMode
+    ? state.config.seats.map((s) => (state.teamTurns?.[s.seat] ?? 0) + (s.seat === state.currentSeat ? 1 : 0))
+    : state.teamTurns;
   return {
     ...state,
+    teamTurns,
     currentSeat: next,
     phase: pass ? 'PASS_DEVICE' : 'AWAIT_THROW',
     passTo: pass ? next : null,
@@ -164,6 +170,7 @@ function resolveThrow(
   state: GameState,
   action: Extract<GameAction, { type: 'THROW' }>,
 ): ApplyResult {
+  if (state.paused) return fail('The game is paused.');
   if (state.phase !== 'AWAIT_THROW' || !state.rolling) return fail('It is not time to throw.');
   if (action.seat !== state.currentSeat) return fail('It is not your turn.');
 
@@ -192,16 +199,20 @@ function resolveThrow(
     pending: [...state.pending, thrown.value],
     killThrow: false,
     turnThrows: [...state.turnThrows, thrown.value],
+    // A throw the game made for an absent player marks their seat "auto" until they throw themselves.
+    autoSeats: action.auto
+      ? [...new Set([...(state.autoSeats ?? []), action.seat])]
+      : (state.autoSeats ?? []).filter((s) => s !== action.seat),
   };
   next = bump(next, 'throws', action.seat);
   if (throwKind(thrown.value) === 'power') next = bump(next, 'powers', action.seat);
-  next = addLog(next, `${seat.name} threw ${thrown.value} (${throwKind(thrown.value) ?? 'unknown'}).`, seat.seat);
+  next = addLog(next, `${seat.name} threw ${thrown.value} (${throwKind(thrown.value) ?? 'unknown'}).`, seat.seat, RULE_OF.throw);
 
   // A power number gives another throw only if it can be used somewhere (now, or after using the other queued numbers).
   // A number nothing can use is cancelled below, and gives no bonus throw.
   const usable = legalMovesFor(next, action.seat, thrown.value).length > 0 || couldRevive(next, thrown.value);
   if (usable && grantsExtraTurn(thrown.value, state.config.extraTurnPolicy)) {
-    next = addLog(next, `${seat.name} throws again.`, seat.seat);
+    next = addLog(next, `${seat.name} throws again.`, seat.seat, RULE_OF.throwAgain);
     return ok({ ...next, phase: 'AWAIT_THROW', rolling: true, killThrow: false });
   }
   return ok(advance({ ...next, rolling: false }));
@@ -264,14 +275,14 @@ function advance(state: GameState): GameState {
     if (s.pending.length >= 2 && allCoinsAtHome(s, s.currentSeat) && isOpeningCombo(s.pending[0], s.pending[1])) {
       const mover = seatOf(s, s.currentSeat);
       s = drawAllAtOnce(s);
-      s = addLog({ ...s, pending: s.pending.slice(2) }, `${mover.name} draws all ${COINS_PER_SEAT} coins with 5 and 11.`, mover.seat);
+      s = addLog({ ...s, pending: s.pending.slice(2) }, `${mover.name} draws all ${COINS_PER_SEAT} coins with 5 and 11.`, mover.seat, RULE_OF.opening);
       continue;
     }
     if (s.pending.length === 0) {
       if (s.owed) {
         // A capture owed one more throw. It comes after the queued numbers.
         const name = seatOf(s, s.currentSeat).name;
-        return addLog({ ...s, phase: 'AWAIT_THROW', rolling: true, owed: false, killThrow: true }, `${name} throws again.`, s.currentSeat);
+        return addLog({ ...s, phase: 'AWAIT_THROW', rolling: true, owed: false, killThrow: true }, `${name} throws again.`, s.currentSeat, RULE_OF.kill);
       }
       return endTurn(s);
     }
@@ -290,13 +301,13 @@ function advance(state: GameState): GameState {
     if (dead !== undefined) {
       const idx = s.pending.indexOf(dead);
       const pending = [...s.pending.slice(0, idx), ...s.pending.slice(idx + 1)];
-      s = addLog({ ...s, pending }, `${mover.name}'s ${dead} has no move, so it is cancelled.`, mover.seat);
+      s = addLog({ ...s, pending }, `${mover.name}'s ${dead} has no move, so it is cancelled.`, mover.seat, RULE_OF.move);
       continue;
     }
     // Otherwise any queued number may be used, so the choice is over all of them together.
     const options = legalOptions(s, s.currentSeat);
     if (options.length === 0) {
-      s = addLog({ ...s, pending: [] }, `${mover.name} has no legal move with ${s.pending.join(', ')}.`, mover.seat);
+      s = addLog({ ...s, pending: [] }, `${mover.name} has no legal move with ${s.pending.join(', ')}.`, mover.seat, RULE_OF.move);
       continue;
     }
     if (options.length === 1) {
@@ -381,12 +392,13 @@ function performTrackMove(state: GameState, move: Move): GameState {
       next,
       `${mover.name} killed ${victim.name}'s coin ${coinNo(captured)}. It goes home.`,
       mover.seat,
+      RULE_OF.kill,
     );
   } else if (move.finishes) {
-    next = addLog(next, `${mover.name} brought a coin to the centre.`, mover.seat);
+    next = addLog(next, `${mover.name} brought a coin to the centre.`, mover.seat, RULE_OF.centre);
   } else {
     const steps = move.value ?? move.to - move.from;
-    next = addLog(next, `${mover.name} moved coin ${coinNo(coin)} ${steps} steps.`, mover.seat);
+    next = addLog(next, `${mover.name} moved coin ${coinNo(coin)} ${steps} steps.`, mover.seat, RULE_OF.move);
   }
   return next;
 }
@@ -409,12 +421,12 @@ function performDraw(state: GameState, plan: Move): GameState {
   let next: GameState = { ...state, coins, captures, pivotEntries };
   if (draws.length > 0) next = awardFirst(next, 'first-draw', mover.seat);
   if (enters) next = awardFirst(next, 'first-pivot', mover.seat);
-  next = addLog(next, `${mover.name} drew ${draws.length} coin(s) to the home place.`, mover.seat);
+  next = addLog(next, `${mover.name} drew ${draws.length} coin(s) to the home place.`, mover.seat, RULE_OF.comeOut);
   if (captured) {
     const victim = seatOf(next, captured.seat);
     next = bump(next, 'lost', captured.seat);
     next = recordKill(next, mover.seat, captured.seat);
-    next = addLog(next, `${mover.name} killed ${victim.name}'s coin ${coinNo(captured)}.`, mover.seat);
+    next = addLog(next, `${mover.name} killed ${victim.name}'s coin ${coinNo(captured)}.`, mover.seat, RULE_OF.kill);
   }
   return next;
 }
@@ -459,12 +471,21 @@ export function applyAction(state: GameState, action: GameAction): ApplyResult {
   if (state.phase === 'GAME_OVER') return fail('The game is over.');
   if (!seatExists(state, action.seat)) return fail('Unknown seat.');
   switch (action.type) {
+    case 'PAUSE': {
+      if (state.paused) return fail('The game is already paused.');
+      return ok({ ...state, paused: { by: seatOf(state, action.seat).name, at: Date.now() } });
+    }
+    case 'RESUME': {
+      if (!state.paused) return fail('The game is not paused.');
+      const pausedMs = (state.pausedMs ?? 0) + Math.max(0, Date.now() - state.paused.at);
+      return ok({ ...state, paused: null, pausedMs });
+    }
     case 'THROW':
       return resolveThrow(state, action);
     case 'MOVE':
-      return resolveMove(state, action);
+      return state.paused ? fail('The game is paused.') : resolveMove(state, action);
     case 'ENTER':
-      return resolveEnter(state, action);
+      return state.paused ? fail('The game is paused.') : resolveEnter(state, action);
     case 'ACK_PASS':
       return resolvePassAck(state, action);
     case 'TEST_FINISH_COIN':

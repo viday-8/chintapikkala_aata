@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { useSession } from '../../admin/session';
+import { useAdminSession, useSession } from '../../admin/session';
 import { formatClock } from '../../game/gameClock';
 import { fetchAccountHistory } from '../../account/account';
 import { LiveCount } from '../LiveCount';
+import { RulesList } from '../RulesList';
 import { AccountMenu, AccountMenuItems, LogoutItem } from '../AccountMenu';
 import { MenuItem } from '../MenuItems';
 import { useExclusiveMenu } from '../menuBus';
@@ -147,15 +148,15 @@ export function HomeScreen(props: {
       </div>
 
       <div className="home-topbar">
-        <button type="button" className="icon-round" aria-label="Game history" title="Game history" onClick={props.onHistory}>
+        <button type="button" className="icon-round" aria-label={t('Game history')} title={t('Game history')} onClick={props.onHistory}>
           <span className="icon-svg">{Icon.history}</span>
         </button>
-        <button type="button" className="icon-round" aria-label="Rules" title="Rules" onClick={props.onRules}>
+        <button type="button" className="icon-round" aria-label={t('Rules')} title={t('Rules')} onClick={props.onRules}>
           <span className="icon-svg">{Icon.rules}</span>
         </button>
         {/* Desktop and tablet: the rest of the buttons sit in the bar, as normal buttons */}
-        <button type="button" className="text-btn desktop-only" onClick={props.onPreview}>Board and routes</button>
-        <button type="button" className="text-btn desktop-only" onClick={props.onAbout}>About</button>
+        <button type="button" className="text-btn desktop-only" onClick={props.onPreview}>{t('Board and routes')}</button>
+        <button type="button" className="text-btn desktop-only" onClick={props.onAbout}>{t('About')}</button>
         {/* The account menu has its own icon on wide screens; on phones its entries are in the burger menu */}
         <span className="desktop-only account-desktop">
           <AccountMenu />
@@ -165,7 +166,7 @@ export function HomeScreen(props: {
           <button
             type="button"
             className="icon-round"
-            aria-label="Menu"
+            aria-label={t('Menu')}
             aria-expanded={menuOpen}
             aria-controls="home-menu"
             onClick={() => setMenuOpen((o) => !o)}
@@ -173,7 +174,7 @@ export function HomeScreen(props: {
             <span className="burger-lines" aria-hidden="true"><i /><i /><i /></span>
           </button>
           {menuOpen && (
-            <nav id="home-menu" className="home-menu" aria-label="More">
+            <nav id="home-menu" className="home-menu" aria-label={t('More')}>
               <AccountMenuItems onPick={() => setMenuOpen(false)} />
               <MenuItem icon="board" label="Board and routes" onClick={go(props.onPreview)} />
               <MenuItem icon="about" label="About" onClick={go(props.onAbout)} />
@@ -210,7 +211,7 @@ export function HomeScreen(props: {
 
       <img className="home-platform-logo" src={platformLogo} alt="VGames" />
 
-      <nav className="home-choices" aria-label="More choices">
+      <nav className="home-choices" aria-label={t('More choices')}>
         <button type="button" className="choice" onClick={props.onOnline}>
           <span className="choice-icon">{Icon.online}</span>
           <span className="choice-label">{t('Play online')}</span>
@@ -242,7 +243,7 @@ export function BoardPreviewScreen({ onBack }: { onBack: () => void }) {
 
   return (
     <main className="screen">
-      <h1>Board and routes</h1>
+      <h1>{t('Board and routes')}</h1>
       <div className="notice preview-notice">
         <strong>Safe cells: {SAFE_CELLS_VERIFIED ? 'transcribed from the image' : 'UNVERIFIED'}</strong>
         <p>
@@ -272,7 +273,7 @@ export function BoardPreviewScreen({ onBack }: { onBack: () => void }) {
         Homes: {HOME_SIDES.join(', ')}.
       </p>
       <div className="button-row">
-        <button type="button" onClick={onBack}>Back</button>
+        <button type="button" onClick={onBack}>{t('Back')}</button>
       </div>
     </main>
   );
@@ -299,16 +300,16 @@ export function HistoryScreen({ onBack }: { onBack: () => void }) {
   const [askClear, setAskClear] = useState(false);
   return (
     <main className="screen">
-      <h1>Game history</h1>
+      <h1>{t('Game history')}</h1>
       {saved && <p className="muted small">{t('Saved to your account.')}</p>}
-      {entries.length === 0 && <p>No finished games yet.</p>}
+      {entries.length === 0 && <p>{t('No finished games yet.')}</p>}
       {entries.length > 0 && (
         <p className="muted small">Latest {Math.min(5, entries.length)} of {entries.length} games.</p>
       )}
       {entries.length > 0 && (
         <table className="history-table">
           <thead>
-            <tr><th>Finished</th><th>Time</th><th>Winner</th><th>Players</th><th>Kills</th><th>Turns</th></tr>
+            <tr><th>{t('Finished')}</th><th>{t('Time')}</th><th>{t('Winner')}</th><th>{t('Players')}</th><th>{t('Kills')}</th><th>{t('Turns')}</th></tr>
           </thead>
           <tbody>
             {entries.slice(0, 5).map((e) => (
@@ -325,10 +326,10 @@ export function HistoryScreen({ onBack }: { onBack: () => void }) {
         </table>
       )}
       <div className="button-row">
-        <button type="button" onClick={onBack}>Back</button>
+        <button type="button" onClick={onBack}>{t('Back')}</button>
         {entries.length > 0 && (
           <button type="button" onClick={() => setAskClear(true)}>
-            Clear history
+            {t('Clear history')}
           </button>
         )}
       </div>
@@ -350,51 +351,22 @@ export function HistoryScreen({ onBack }: { onBack: () => void }) {
   );
 }
 
-const RULES: { title: string; text: string }[] = [
-  { title: 'The seven seeds', text: 'Each player has seven coins, which start at home: the semicircle on your side of the board.' },
-  { title: 'Throwing', text: 'Press Throw to toss the seven seeds. Count the cream faces: 0 is 14, 1 is 11, and 2 to 7 score their own number.' },
-  { title: 'Power and normal numbers', text: 'Power numbers (5, 6, 7, 11, 12, 14) give you another throw. A normal number (2, 3, 4) ends your throwing. Then you use your numbers, in any order you choose.' },
-  { title: 'Coming out of home', text: 'Until all seven of your coins have come out once, a power number brings coins out automatically: 5, 6, 7 and 12 bring out one, 11 brings out two, 14 brings out three. A coin that is killed and goes home again still counts as out.' },
-  { title: 'Opening', text: 'With all seven coins at home, a 5 and an 11 (in either order) bring all seven out at once.' },
-  { title: 'Moving', text: 'Every box is one step. Tap a coin to move it. If only one number fits, it moves at once. If several fit, choose the number. Numbers that would overshoot are not offered.' },
-  { title: 'Before the first kill', text: 'Until you have made a kill, your coins stop on the outer ring. They cannot go into the inner area yet.' },
-  { title: 'Kills', text: 'Landing on an opponent\'s coin on a normal cell kills it, and that coin goes home. A kill gives you another throw. Kills in a row are called Double kill, Triple kill and so on. X cells are safe: no kills there.' },
-  { title: 'The pivot', text: 'After your first kill, your coins may enter the inner area and go round to the centre, D4. Each player may bring at most 3 coins into the inner area. A fourth waits until every other player has made a kill.' },
-  { title: 'The centre', text: 'The centre is two boxes past C3: C3, then D3, then D4. A coin never stops on D3. The count must be exact: from E4 it takes 7, from C4 it takes 3, from C5 it takes 4, and from C3 it takes 2.' },
-  { title: 'Winning', text: 'Bring all seven of your coins to the centre first to win. With more than two players, the game goes on for every place: the next to bring all seven in is 2nd, and so on. The last player left is last. In Team Up, each team is one side: it shares seven coins, takes one turn at a time, and the first team to finish wins.' },
-];
-
 export function RulesScreen({ onBack }: { onBack: () => void }) {
-  const [index, setIndex] = useState(0);
-  const rule = RULES[index];
-  const last = RULES.length - 1;
   return (
-    <main className="screen prose">
-      <h1>Rules</h1>
-      <article className="rule-card" key={index} style={{ animation: 'rise 360ms cubic-bezier(0.2, 0.8, 0.2, 1) both' }}>
-        <span className="rule-num">Rule {index + 1} of {RULES.length}</span>
-        <h2>{rule.title}</h2>
-        <p>{rule.text}</p>
-      </article>
-      <div className="rule-dots" role="group" aria-label="Choose a rule">
-        {RULES.map((r, i) => (
-          <button key={r.title} type="button" aria-label={`Rule ${i + 1}: ${r.title}`} aria-current={i === index ? 'true' : undefined} onClick={() => setIndex(i)} />
-        ))}
+    <main className="screen prose rules-page">
+      <h1>{t('Rules')}</h1>
+      <RulesList />
+      <p className="muted small">{t('Some details are still pending: how many coins 5, 6 and 7 bring out (assumed one each).')}</p>
+      <div className="button-row">
+        <button type="button" onClick={onBack}>{t('Back')}</button>
       </div>
-      <div className="button-row" style={{ justifyContent: 'space-between' }}>
-        <button type="button" onClick={onBack}>Back</button>
-        <div className="button-row" style={{ margin: 0 }}>
-          <button type="button" disabled={index === 0} onClick={() => setIndex((i) => Math.max(0, i - 1))}>Previous</button>
-          <button type="button" disabled={index === last} onClick={() => setIndex((i) => Math.min(last, i + 1))}>Next</button>
-        </div>
-      </div>
-      <p className="muted small">Some rules are still pending: seed scoring details and extra-turn counts for 12.</p>
     </main>
   );
 }
 
 export function SettingsScreen({ onBack, devItems }: { onBack: () => void; devItems?: React.ReactNode }) {
   const [settings, setSettings] = useState<Settings>(loadSettings());
+  const isAdmin = !!useAdminSession();
   const update = (patch: Partial<Settings>) => {
     const next = { ...settings, ...patch };
     setSettings(next);
@@ -464,7 +436,7 @@ export function SettingsScreen({ onBack, devItems }: { onBack: () => void; devIt
       </label>
       <label className="checkbox">
         {t('Move timer')}{' '}
-        <select value={settings.moveTimer} onChange={(e) => update({ moveTimer: Number(e.target.value) })} aria-label="Move timer">
+        <select value={settings.moveTimer} onChange={(e) => update({ moveTimer: Number(e.target.value) })} aria-label={t('Move timer')}>
           <option value={0}>{t('Off')}</option>
           <option value={20}>{t('20 seconds')}</option>
           <option value={30}>{t('30 seconds')}</option>
@@ -475,10 +447,10 @@ export function SettingsScreen({ onBack, devItems }: { onBack: () => void; devIt
         <input type="checkbox" checked={settings.animate} onChange={(e) => update({ animate: e.target.checked })} />{' '}
         {t('Animate coin moves')}
       </label>
-      <label className="checkbox">
+      {isAdmin && <label className="checkbox">
         <input type="checkbox" checked={settings.defaultTestMode} onChange={(e) => update({ defaultTestMode: e.target.checked })} />{' '}
         {t('Test mode on by default')}
-      </label>
+      </label>}
       {devItems}
       <div className="button-row">
         <button type="button" onClick={onBack}>{t('Back')}</button>

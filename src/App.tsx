@@ -21,7 +21,7 @@ import type { OnlineSetup } from './net/protocol';
 import { DevItems } from './ui/DevMenu';
 import { applyFeedbackSettings, bindAudioUnlock } from './ui/sound';
 import { applyAccessibility } from './ui/accessibility';
-import { setLanguage, useLanguage } from './i18n';
+import { setLanguage, t, useLanguage } from './i18n';
 import { API_BASE } from './net/apiBase';
 import { FeedbackHost } from './ui/FeedbackDialog';
 import { ToastHost } from './ui/ToastHost';
@@ -30,13 +30,14 @@ import { AdminDashboard } from './admin/AdminScreens';
 import { ReactionsPage } from './admin/ReactionsAdmin';
 import { ProfileScreen, SignInScreen, WelcomeGate } from './account/AccountScreens';
 import { chosenDisplayName, chosenGuest, finishGoogle, readGoogleReturn, syncLocalHistory, useAccount } from './account/account';
-import { useSession } from './admin/session';
+import { useAdminSession, useSession } from './admin/session';
 import { getAdminSession, getSession } from './admin/session';
 import { setAnalyticsEnabled, startSession, track } from './diagnostics/analytics';
 import { recordStep } from './diagnostics/stepLog';
 import { setReportContext } from './diagnostics/report';
 import { ScreenBar } from './ui/ScreenBar';
-import { GAME_EXIT_MS, withViewTransition } from './ui/viewTransition';
+import { GAME_EXIT_MS, navKind, withViewTransition } from './ui/viewTransition';
+import { tError } from './i18n/logText';
 
 /** Where the room server runs. Dev defaults to the local Worker; production can set VITE_API_URL. */
 const WS_BASE: string = API_BASE
@@ -64,7 +65,7 @@ type Screen =
   | { name: 'reactions' }
   | { name: 'profile' }
   | { name: 'settings' }
-  | { name: 'game'; transport: GameTransport; mode: 'local' | 'online'; mySeat: number | null; inviteLink: string | null; presencePlayers?: number };
+  | { name: 'game'; transport: GameTransport; mode: 'local' | 'online'; mySeat: number | null; myPlayer?: number | null; inviteLink: string | null; presencePlayers?: number };
 
 /** The plain screens (no game or room behind them) for an address, used on load and for Back and Forward. */
 function plainScreen(name: RouteName | null): Screen | null {
@@ -125,11 +126,14 @@ export default function App() {
     withViewTransition(() => {
       setScreen(next);
       pushRoute(next);
-    });
+    }, navKind(screenRef.current.name, next.name));
 
   // Who is signed in. A guest has no session. The first time someone arrives (and on a shared link),
   // they are asked once: sign in with Google, or carry on as a guest. Only when Google sign-in is set up.
   const session = useSession();
+  /** Developer tools and test throws are for the admin account only. */
+  const isAdmin = !!useAdminSession();
+  const testMode = isAdmin && settings.defaultTestMode;
   const account = useAccount();
   const [gate, setGate] = useState(false);
   const [signInNote, setSignInNote] = useState<string | null>(null);
@@ -201,11 +205,12 @@ export default function App() {
   };
 
   /** Team Up on one device: each team is a seat, and the device passes between the teams. */
-  const startLocalTeam = async (layout: TeamLayout) => {
+  const startLocalTeam = async (layout: TeamLayout, names: string[]) => {
     setError(null);
     try {
-      const transport = new LocalGameTransport({ allowTestThrows: settings.defaultTestMode });
-      await transport.createTeamGame(layout, settings.defaultTestMode);
+      rememberNames(names.filter((n, i) => n !== `Player ${i + 1}`));
+      const transport = new LocalGameTransport({ allowTestThrows: testMode });
+      await transport.createTeamGame(layout, testMode, names);
       navigate({ name: 'game', transport, mode: 'local', mySeat: null, inviteLink: null, presencePlayers: layout.slots.flat().length });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not start the game.');
@@ -248,7 +253,7 @@ export default function App() {
         setGameLeaving(false);
         setScreen({ name: 'setup' });
         pushRoute({ name: 'setup' });
-      });
+      }, 'game-exit');
     }, GAME_EXIT_MS);
   };
 
@@ -284,7 +289,7 @@ export default function App() {
 
   // The room is full of players: the game starts.
   const startOnline = (lobby: Extract<Screen, { name: 'lobby' }>, mySeat: number) => {
-    navigate({ name: 'game', transport: lobby.transport, mode: 'online', mySeat, inviteLink: lobby.link });
+    navigate({ name: 'game', transport: lobby.transport, mode: 'online', mySeat, myPlayer: lobby.seat, inviteLink: lobby.link });
   };
 
   // Opened on /game (a refresh during a pass-and-play game): the saved game carries on; with none, go home.
@@ -310,15 +315,15 @@ export default function App() {
       const code = roomFromUrl();
       const name = routeName(window.location.pathname);
       if (code) {
-        withViewTransition(() => setScreen({ name: 'online' }));
+        withViewTransition(() => setScreen({ name: 'online' }), 'back');
       } else if (name === 'game') {
         const saved = loadGame();
         if (saved) {
           const transport = new LocalGameTransport({ state: saved, allowTestThrows: saved.config.allowTestThrows });
-          withViewTransition(() => setScreen({ name: 'game', transport, mode: 'local', mySeat: null, inviteLink: null }));
-        } else withViewTransition(() => setScreen({ name: 'home' }));
+          withViewTransition(() => setScreen({ name: 'game', transport, mode: 'local', mySeat: null, inviteLink: null }), 'game');
+        } else withViewTransition(() => setScreen({ name: 'home' }), 'back');
       } else {
-        withViewTransition(() => setScreen(plainScreen(name) ?? { name: 'home' }));
+        withViewTransition(() => setScreen(plainScreen(name) ?? { name: 'home' }), 'back');
       }
     };
     window.addEventListener('popstate', onPop);
@@ -347,7 +352,7 @@ export default function App() {
 
   const devItems = (
     <DevItems
-      testMode={settings.defaultTestMode}
+      testMode={testMode}
       onTestMode={(on) => {
         const next = { ...settings, defaultTestMode: on };
         saveSettings(next);
@@ -378,8 +383,8 @@ export default function App() {
       )}
       {signInNote && (
         <div className="signin-toast" role="alert">
-          {signInNote}
-          <button type="button" onClick={() => setSignInNote(null)} aria-label="Close">
+          {tError(signInNote)}
+          <button type="button" onClick={() => setSignInNote(null)} aria-label={t('Close')}>
             ×
           </button>
         </div>
@@ -410,9 +415,9 @@ export default function App() {
     case 'setup':
       return (
         <>
-          {error && <p role="alert" className="error-text">{error}</p>}
+          {error && <p role="alert" className="error-text">{tError(error)}</p>}
           <SetupScreen
-            defaultTestMode={settings.defaultTestMode}
+            defaultTestMode={testMode}
             defaultName={chosenDisplayName(account)}
             onStart={startLocal}
             onBack={home}
@@ -424,11 +429,11 @@ export default function App() {
         <>
           <main className="online">
             <section className="online-card online-card-wide" aria-labelledby="team-local-title">
-              <button type="button" className="online-back" onClick={() => navigate({ name: 'teamchoice' })} aria-label="Back">
-                ‹ Back
+              <button type="button" className="online-back" onClick={() => navigate({ name: 'teamchoice' })} aria-label={t('Back')}>
+                ‹ {t('Back')}
               </button>
-              <h1 id="team-local-title">Team Up on one device</h1>
-              {error && <p role="alert" className="online-error">{error}</p>}
+              <h1 id="team-local-title">{t('Team Up on one device')}</h1>
+              {error && <p role="alert" className="online-error">{tError(error)}</p>}
               <LocalTeamSetup onStart={startLocalTeam} busy={busy} />
             </section>
           </main>
@@ -517,6 +522,7 @@ export default function App() {
           transport={screen.transport}
           mode={screen.mode}
           mySeat={screen.mySeat}
+          myPlayer={screen.myPlayer ?? null}
           settings={settings}
           inviteLink={screen.inviteLink}
           onHome={home}

@@ -1,10 +1,10 @@
 /**
  * Entry rules (PRD 6.3).
  *
- * Power throws (5, 6, 7, 11, 12, 14) can draw coins from the home semicircle onto the home
+ * Power throws (5, 6, 7, 11, 14) can draw coins from the home semicircle onto the home
  * place (the player's entry cell), or move a coin on the board. A power throw gives another throw.
  * Confirmed: 11 draws two coins, 14 draws three.
- * Assumed (not yet confirmed): 5, 6, 7 and 12 draw one coin each.
+ * Assumed (not yet confirmed): 5, 6, 7 draw one coin each.
  * Special case (move engine): with only one coin left at home, 11 or 14 brings it out and
  * moves it to the nearest X cell on the track.
  */
@@ -13,7 +13,6 @@ export const DEFAULT_ENTRY_COUNTS: Readonly<Record<number, number>> = {
   6: 1,
   7: 1,
   11: 2,
-  12: 1,
   14: 3,
 };
 
@@ -40,10 +39,10 @@ export const DEFAULT_ENTRY_POLICY: EntryPolicy = {
 };
 
 /**
- * Confirmed by the owner: a power throw (5, 6, 7, 11, 12) gives another throw, and so
+ * Confirmed by the owner: a power throw (5, 6, 7, 11, 14) gives another throw, and so
  * does a capture. The capture part is handled in the game engine.
  */
-export const DEFAULT_EXTRA_TURN_POLICY: ExtraTurnPolicy = { grantingValues: [5, 6, 7, 11, 12, 14] };
+export const DEFAULT_EXTRA_TURN_POLICY: ExtraTurnPolicy = { grantingValues: [5, 6, 7, 11, 14] };
 
 export function entryCountFor(value: number, policy: EntryPolicy): number {
   return policy.entryCounts[value] ?? 0;

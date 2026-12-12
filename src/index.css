@@ -10630,3 +10630,771 @@ html[data-theme] .throw-button {
 @media (max-width: 540px) {
   .adm-event-audio-row { grid-template-columns: 1fr; gap: 0.25rem; }
 }
+
+/* ───────── Compact controls: one consistent, smaller size for buttons and inputs on every screen ─────────
+   Last in the file on purpose: it settles the sizes after all the older per-screen rules. */
+.online-card,
+.welcome-card {
+  align-content: start;
+  align-self: center;
+  grid-auto-rows: min-content;
+}
+
+.online-choice,
+.online-back,
+.google-btn,
+.signin-guest,
+.signin-tabs button {
+  align-self: start;
+}
+
+@media (max-width: 899px) {
+  button {
+    min-height: 40px;
+    padding: 0.4rem 0.85rem;
+    font-size: 0.95rem;
+    border-radius: 10px;
+  }
+
+  select,
+  input[type='text'],
+  input[type='password'],
+  input[type='email'],
+  input:not([type]) {
+    min-height: 40px;
+    padding: 0.3rem 0.6rem;
+    font-size: 1rem; /* 16px keeps iOS from zooming into the field */
+  }
+
+  .online-name-input,
+  .online-code-input {
+    min-height: 44px;
+    padding: 0.4rem 0.75rem;
+    font-size: 1rem;
+    border-radius: 12px;
+  }
+
+  .online-code-input {
+    font-size: 1.3rem;
+  }
+
+  .online-primary,
+  .google-btn {
+    min-height: 44px;
+    font-size: 0.95rem;
+  }
+
+  .online-card {
+    gap: 0.75rem;
+    padding: 1.1rem 1rem 1rem;
+  }
+
+  .online-choice {
+    padding: 0.7rem 0.9rem;
+    border-radius: 14px;
+  }
+
+  .start-big {
+    min-height: 44px;
+    padding: 0.5rem 1.6rem;
+    font-size: 1rem;
+  }
+
+  .theme-chip {
+    min-height: 42px;
+    padding: 0.25rem 0.6rem;
+  }
+
+  .theme-swatch {
+    width: 24px;
+    height: 24px;
+  }
+
+  .game-screen button.throw-button {
+    font-size: 0.95rem;
+  }
+}
+
+/* Pass and play on phones: Throw sits on the same side of the home as the player's name.
+   Names: top player left, bottom player right, left player lower-left, right player upper-right. */
+@media (max-width: 899px) {
+  .local-throw.pos-top {
+    left: calc(50% - var(--s) * 0.066 - 30px - var(--lt-w) / 2);
+  }
+
+  .local-throw.pos-right {
+    top: calc(var(--bt) + var(--s) * 0.5 - var(--s) * 0.066 - 16px - var(--lt-w) / 2);
+  }
+}
+
+/* Team Up on one device: a name field for each player */
+.team-names {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.45rem;
+}
+
+.team-name-field {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+  min-width: 0;
+}
+
+.team-name-num {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #1d1812;
+  font-size: 0.8rem;
+  font-weight: 800;
+}
+
+.team-name-field input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.team-roster li.is-active-member {
+  color: var(--seat, var(--accent));
+  font-weight: 800;
+}
+
+/* ───────── Celebration in the middle of the board, in the player's colour ───────── */
+.centre-celebration.on-board .celebrate-word {
+  top: -16px;
+  font-size: 1.25rem;
+}
+
+.celebrate-ring {
+  position: absolute;
+  left: -10px;
+  top: -10px;
+  width: 20px;
+  height: 20px;
+  border: 4px solid;
+  border-radius: 50%;
+  opacity: 0;
+  animation: celebrate-ring 1300ms ease-out 60ms forwards;
+}
+
+@keyframes celebrate-ring {
+  0% { opacity: 0.9; transform: scale(0.4); }
+  100% { opacity: 0; transform: scale(7); }
+}
+
+/* ───────── The throw number: pops up big in the middle of the board once the seeds settle, then glides to the
+   player's home (where it used to appear) and fades ───────── */
+.throw-pop {
+  --to-x: 50%;
+  --to-y: 50%;
+  left: 50%;
+  top: calc(var(--bt) + var(--s) / 2);
+  font-size: clamp(3rem, calc(var(--s) * 0.26), 5.5rem);
+  animation: throw-pop-centre 2000ms ease-in-out 2100ms both;
+}
+
+.throw-pop.power {
+  font-size: clamp(3.4rem, calc(var(--s) * 0.3), 6.2rem);
+}
+
+.throw-pop.pos-top { --to-x: 50%; --to-y: calc(var(--bt) + var(--s) * 0.016 - 34px); }
+.throw-pop.pos-bottom { --to-x: 50%; --to-y: calc(var(--bt) + var(--s) * 0.984 + 34px); }
+.throw-pop.pos-left { --to-x: calc(50% - var(--s) / 2 + var(--s) * 0.016 - 34px); --to-y: calc(var(--bt) + var(--s) * 0.5); }
+.throw-pop.pos-right { --to-x: calc(50% + var(--s) / 2 - var(--s) * 0.016 + 34px); --to-y: calc(var(--bt) + var(--s) * 0.5); }
+
+/* The position rules above set left/top for the old animation; the pop now starts in the middle */
+.throw-pop.pos-top,
+.throw-pop.pos-bottom,
+.throw-pop.pos-left,
+.throw-pop.pos-right {
+  left: 50%;
+  top: calc(var(--bt) + var(--s) / 2);
+}
+
+@keyframes throw-pop-centre {
+  0% { opacity: 0; scale: 0.3; }
+  14% { opacity: 1; scale: 1.2; }
+  24% { opacity: 1; scale: 1; }
+  58% { opacity: 1; scale: 1; left: 50%; top: calc(var(--bt) + var(--s) / 2); }
+  100% { opacity: 0; scale: 0.45; left: var(--to-x); top: var(--to-y); }
+}
+
+/* ───────── Pass and play: everything on a player's side turns to face that player ───────── */
+.game-screen.is-local .seat-info.pos-top { rotate: 180deg; }
+.game-screen.is-local .seat-info.pos-left { rotate: 90deg; }
+.game-screen.is-local .seat-info.pos-right { rotate: -90deg; }
+
+.game-screen.is-local .throw-pop.pos-top { rotate: 180deg; }
+.game-screen.is-local .throw-pop.pos-left { rotate: 90deg; }
+.game-screen.is-local .throw-pop.pos-right { rotate: -90deg; }
+
+/* The throw numbers: the top player's row is turned over; on the sides each number is turned, and the column
+   reads in the player's own order */
+.game-screen.is-local .seat-seq.pos-top .sequence,
+.game-screen.is-local .seat-seq.pos-top .bonus-tag { rotate: 180deg; }
+
+.game-screen.is-local .seat-seq.pos-left .seq,
+.game-screen.is-local .seat-seq.pos-left .seq-more { rotate: 90deg; }
+
+.game-screen.is-local .seat-seq.pos-right .seq,
+.game-screen.is-local .seat-seq.pos-right .seq-more { rotate: -90deg; }
+
+.game-screen.is-local .seat-seq.pos-right .sequence { flex-direction: column-reverse; }
+.game-screen.is-local .seat-seq.pos-right .bonus-tag { rotate: 180deg; }
+
+/* ───────── Rules: one short numbered list (screen and in-game sheet) ───────── */
+.rules-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.rules-list li {
+  display: flex;
+  gap: 0.7rem;
+  align-items: flex-start;
+  padding: 0.6rem 0.75rem;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid transparent;
+}
+
+.rules-list li.is-focus {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.rules-num {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #1d1812;
+  font-size: 0.85rem;
+  font-weight: 800;
+}
+
+.rules-list h2 {
+  margin: 0 0 0.15rem;
+  font-size: 1rem;
+  line-height: 1.3;
+}
+
+.rules-list p {
+  margin: 0;
+  font-size: 0.92rem;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.rules-page .rules-list {
+  margin: 0.8rem 0 1rem;
+}
+
+.rules-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  place-items: center;
+  padding: 12px;
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.rules-sheet {
+  width: min(480px, 100%);
+  max-height: min(86vh, 100%);
+  display: flex;
+  flex-direction: column;
+  border-radius: 18px;
+  background: var(--glass-strong);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-line);
+  box-shadow: var(--shadow);
+}
+
+.rules-sheet header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.7rem 0.9rem 0.5rem;
+}
+
+.rules-sheet h1 {
+  margin: 0;
+  font-size: 1.2rem;
+}
+
+.rules-close {
+  min-height: 36px;
+  width: 36px;
+  padding: 0;
+  border-radius: 50%;
+}
+
+.rules-sheet-body {
+  overflow-y: auto;
+  padding: 0 0.9rem 0.9rem;
+}
+
+/* The rule number beside a game message; tap it to read that rule */
+.rule-chip {
+  pointer-events: auto;
+  margin-left: 0.4rem;
+  min-height: 0;
+  padding: 0.05rem 0.45rem;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  line-height: 1.4;
+  vertical-align: middle;
+  background: var(--accent);
+  border: 0;
+  color: #1d1812;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.guide-rules {
+  margin: 0.4rem 0 0;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+/* The top feed line: the message, then its rule number (tap it to read the rule) */
+.game-screen .live-feed-list li:last-child {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+}
+
+.live-feed-list .feed-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.live-feed-list .rule-chip {
+  flex: none;
+  margin-left: 0;
+}
+
+/* How to play: a smaller board so the text and buttons all fit on a phone */
+.guide .guide-board {
+  max-width: min(280px, 34vh);
+}
+
+/* ───────── How to play: the mock game ───────── */
+.guide-say.is-done {
+  color: #9be28a;
+}
+
+.guide-status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-height: 1.6rem;
+  margin: 0.3rem 0;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.guide-status .feed-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.guide .guide-rules {
+  display: flex;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.guide .guide-rules .rule-chip,
+.guide-status .rule-chip {
+  pointer-events: auto;
+  min-height: 24px;
+  padding: 0.1rem 0.6rem;
+}
+
+.guide-throw-btn {
+  display: block;
+  margin: 0.5rem auto 0;
+  min-width: 140px;
+  animation: throw-pop 360ms cubic-bezier(0.2, 1.4, 0.4, 1) both;
+}
+
+.guide-seeds {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.7rem;
+  margin: 0.3rem 0;
+}
+
+.guide-score {
+  font-weight: 800;
+  font-size: 1.1rem;
+  color: #fff;
+}
+
+.guide-score.is-power {
+  color: var(--accent);
+}
+
+.seeds-row {
+  display: flex;
+  gap: 4px;
+}
+
+.seed-pop,
+.seed-btn {
+  display: inline-flex;
+  animation: seed-drop 420ms cubic-bezier(0.2, 1.3, 0.4, 1) both;
+}
+
+.seed-btn {
+  min-height: 0;
+  padding: 2px;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+@keyframes seed-drop {
+  from { opacity: 0; transform: translateY(-18px) rotate(-30deg) scale(0.6); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .seed-pop, .seed-btn, .guide-throw-btn { animation: none; }
+}
+
+/* ───────── Rules: "Try it" demos ───────── */
+.rules-list li > div {
+  min-width: 0;
+  flex: 1;
+}
+
+.rule-try {
+  min-height: 30px;
+  margin-top: 0.4rem;
+  padding: 0.15rem 0.8rem;
+  font-size: 0.85rem;
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.rule-demo {
+  display: grid;
+  justify-items: center;
+  gap: 0.4rem;
+  margin-top: 0.6rem;
+  padding: 0.6rem;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.25);
+}
+
+.rule-demo-board {
+  width: min(100%, 240px);
+}
+
+.rule-demo-caption {
+  margin: 0;
+  text-align: center;
+  font-size: 0.88rem;
+  color: var(--text);
+}
+
+.rule-demo-hint {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.rule-demo-btn {
+  min-height: 34px;
+  padding: 0.2rem 1rem;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #1d1812;
+  font-weight: 800;
+}
+
+.rule-demo .guide-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.35rem;
+}
+
+.rule-demo .guide-chip {
+  min-height: 0;
+  min-width: 36px;
+  padding: 0.2rem 0.5rem;
+}
+
+.rule-demo .guide-chip.is-picked {
+  outline: 3px solid #fff;
+  outline-offset: 1px;
+}
+
+/* How to play: everything fits on a phone screen without scrolling */
+.guide .guide-board {
+  max-width: min(260px, 32vh);
+  margin-inline: auto;
+}
+
+.guide .guide-step h2 {
+  margin: 0.2rem 0 0.3rem;
+}
+
+.guide .guide-say {
+  margin: 0.2rem 0;
+  font-size: 0.95rem;
+  line-height: 1.4;
+}
+
+.guide-throw-btn {
+  margin: 0.4rem auto;
+}
+
+/* One rule in a pop-up */
+.rule-popup {
+  width: min(380px, 100%);
+}
+
+.rule-popup h1 {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 1.1rem;
+}
+
+.rule-popup-text {
+  margin: 0 0 0.5rem;
+  font-size: 0.98rem;
+  line-height: 1.5;
+}
+
+.rule-popup .rule-demo-board {
+  width: min(100%, 220px);
+}
+
+/* ───────── Parallax screen changes ─────────
+   Two layers move at different speeds: the screen itself (main) and the stone background behind it (root).
+   The screen moves a lot, the background a little, so there is a feeling of depth. The direction follows where you
+   are going (data-nav is set on <html> by withViewTransition). */
+main {
+  view-transition-name: screen;
+}
+
+/* A plain change: the screen fades and settles, the background just cross-fades */
+::view-transition-old(screen) {
+  animation: 240ms cubic-bezier(0.4, 0, 0.2, 1) both vt-leave;
+}
+
+::view-transition-new(screen) {
+  animation: 380ms cubic-bezier(0.2, 0.8, 0.2, 1) both vt-enter;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-name: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  animation: 380ms linear both vt-bg-out;
+}
+
+@keyframes vt-bg-out {
+  to { opacity: 0; }
+}
+
+/* Forward: the old screen drifts left and dims; the new one glides in from the right; the stone follows slowly */
+html[data-nav='forward']::view-transition-old(screen) {
+  animation: 540ms cubic-bezier(0.65, 0, 0.35, 1) both vt-fwd-out;
+}
+html[data-nav='forward']::view-transition-new(screen) {
+  animation: 600ms cubic-bezier(0.16, 1, 0.3, 1) both vt-fwd-in;
+}
+html[data-nav='forward']::view-transition-old(root) {
+  animation: 600ms cubic-bezier(0.4, 0, 0.2, 1) both vt-bg-fwd-out;
+}
+html[data-nav='forward']::view-transition-new(root) {
+  animation: 600ms cubic-bezier(0.16, 1, 0.3, 1) both vt-bg-fwd-in;
+}
+
+@keyframes vt-fwd-out {
+  to { transform: translateX(-22%) scale(0.97); opacity: 0; filter: brightness(0.55); }
+}
+@keyframes vt-fwd-in {
+  from { transform: translateX(46%); opacity: 0; }
+}
+@keyframes vt-bg-fwd-out {
+  to { transform: translateX(-3%) scale(1.07); opacity: 0; }
+}
+@keyframes vt-bg-fwd-in {
+  from { transform: translateX(3%) scale(1.07); }
+}
+
+/* Back: the screen you leave slides away to the right, on top; the one underneath comes back from the left */
+html[data-nav='back']::view-transition-old(screen) {
+  z-index: 2;
+  animation: 520ms cubic-bezier(0.4, 0, 0.2, 1) both vt-back-out;
+}
+html[data-nav='back']::view-transition-new(screen) {
+  z-index: 1;
+  animation: 600ms cubic-bezier(0.16, 1, 0.3, 1) both vt-back-in;
+}
+html[data-nav='back']::view-transition-old(root) {
+  animation: 600ms cubic-bezier(0.4, 0, 0.2, 1) both vt-bg-back-out;
+}
+html[data-nav='back']::view-transition-new(root) {
+  animation: 600ms cubic-bezier(0.16, 1, 0.3, 1) both vt-bg-back-in;
+}
+
+@keyframes vt-back-out {
+  to { transform: translateX(46%); opacity: 0; }
+}
+@keyframes vt-back-in {
+  from { transform: translateX(-22%) scale(0.97); opacity: 0; filter: brightness(0.55); }
+}
+@keyframes vt-bg-back-out {
+  to { transform: translateX(3%) scale(1.07); opacity: 0; }
+}
+@keyframes vt-bg-back-in {
+  from { transform: translateX(-3%) scale(1.07); }
+}
+
+/* Into a game: the old screen recedes and the table comes up from the front (the board still grows into place) */
+html[data-nav='game']::view-transition-old(screen) {
+  animation: 520ms cubic-bezier(0.4, 0, 0.2, 1) both vt-game-out;
+}
+html[data-nav='game']::view-transition-new(screen) {
+  animation: 700ms cubic-bezier(0.16, 1, 0.3, 1) 80ms both vt-game-in;
+}
+html[data-nav='game']::view-transition-old(root) {
+  animation: 700ms cubic-bezier(0.4, 0, 0.2, 1) both vt-bg-zoom-out;
+}
+html[data-nav='game']::view-transition-new(root) {
+  animation: 700ms cubic-bezier(0.16, 1, 0.3, 1) both vt-bg-zoom-in;
+}
+
+@keyframes vt-game-out {
+  to { transform: scale(0.9); opacity: 0; filter: brightness(0.5); }
+}
+@keyframes vt-game-in {
+  from { transform: scale(1.1); opacity: 0; }
+}
+@keyframes vt-bg-zoom-out {
+  to { transform: scale(0.94); opacity: 0; }
+}
+@keyframes vt-bg-zoom-in {
+  from { transform: scale(1.1); }
+}
+
+/* Out of a game: the reverse push */
+html[data-nav='game-exit']::view-transition-old(screen) {
+  animation: 480ms cubic-bezier(0.4, 0, 0.2, 1) both vt-exit-out;
+}
+html[data-nav='game-exit']::view-transition-new(screen) {
+  animation: 700ms cubic-bezier(0.16, 1, 0.3, 1) 60ms both vt-exit-in;
+}
+html[data-nav='game-exit']::view-transition-old(root) {
+  animation: 700ms cubic-bezier(0.4, 0, 0.2, 1) both vt-bg-zoom-in-out;
+}
+html[data-nav='game-exit']::view-transition-new(root) {
+  animation: 700ms cubic-bezier(0.16, 1, 0.3, 1) both vt-bg-zoom-out-in;
+}
+
+@keyframes vt-exit-out {
+  to { transform: scale(1.1); opacity: 0; }
+}
+@keyframes vt-exit-in {
+  from { transform: scale(0.92); opacity: 0; filter: brightness(0.55); }
+}
+@keyframes vt-bg-zoom-in-out {
+  to { transform: scale(1.08); opacity: 0; }
+}
+@keyframes vt-bg-zoom-out-in {
+  from { transform: scale(0.94); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}
+
+/* ───────── Pause ───────── */
+.pause-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.7);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+
+.pause-card {
+  display: grid;
+  gap: 0.6rem;
+  justify-items: center;
+  text-align: center;
+  padding: 1.4rem 1.8rem;
+  border-radius: 18px;
+  background: var(--glass-strong);
+  border: 1px solid var(--glass-line);
+  box-shadow: var(--shadow);
+}
+
+.pause-card h2,
+.pause-card p {
+  margin: 0;
+}
+
+.pause-card p {
+  color: var(--muted);
+}
+
+/* "auto" beside a player's name while the game has been throwing for them */
+.auto-tag {
+  color: var(--accent);
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-size: 0.7rem;
+}
+
+.off-tag { color: #ff8a80; font-weight: 600; }

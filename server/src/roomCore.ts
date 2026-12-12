@@ -5,7 +5,7 @@ import { applyAction, createGame } from '../../src/game/gameEngine';
 import { buildSeats, cleanPlayerName, validateSetup, type SetupRequest } from '../../src/game/playerConfig';
 import { rollSeeds } from '../../src/game/seedEngine';
 import { autoSplit, movePlayer, teamSetupProblems, type TeamLayout } from '../../src/game/teamLayout';
-import { buildLobbySeats } from '../../src/game/teamSeats';
+import { activeMemberIndex, buildLobbySeats } from '../../src/game/teamSeats';
 import type { ClientAction, GameConfig, GameState } from '../../src/game/types';
 import type { LobbyView, RematchView } from '../../src/net/protocol';
 
@@ -22,6 +22,8 @@ export interface RoomData {
   tokens: Record<string, number>;
   createdAt: number;
   lastActiveAt: number;
+  /** The last time a person did something (not the game throwing for someone, and not a bot). Missing in older rooms. */
+  lastManualAt?: number;
   /** Team Up lobby. Present only for a Team Up room, which waits in the lobby (rules pending). */
   lobby?: LobbyData;
   /** After the game is over: the seats that voted to play again. */
@@ -48,6 +50,10 @@ export interface RoomCreateRequest extends SetupRequest {
   /** Team Up: the players and their team layout. When set, the room is a Team Up lobby. */
   lobby?: { players: number; teamSize: number; teamMode: boolean };
 }
+
+import { INACTIVE_MS, PAUSED_MAX_MS } from '../../src/game/inactivity';
+/** Rooms that are not in a game (waiting for players, or finished) are kept this long (PRD 11.5). */
+export const LONG_IDLE_MS = 24 * 60 * 60 * 1000;
 
 export class RoomCore {
   private data: RoomData;
@@ -194,14 +200,16 @@ export class RoomCore {
    * A player joins. A known token gets its place back. A new player takes the first open place,
    * and the name they typed becomes that player's name (names must be unique in the room).
    */
-  join(token: string | undefined, name?: string, now: number = Date.now()): Result<{ seat: number; token: string }> {
+  join(token: string | undefined, name?: string, now: number = Date.now(), connected?: readonly string[]): Result<{ seat: number; token: string }> {
     this.data.lastActiveAt = now;
+    this.data.lastManualAt = now;
     if (token !== undefined && this.data.tokens[token] !== undefined) {
       return { ok: true, seat: this.data.tokens[token], token };
     }
+    if (this.data.lobby?.started) return this.takeOver(connected, name);
     if (this.data.lobby) return this.joinLobby(token, name, now);
     const open = this.waitingFor()[0];
-    if (open === undefined) return { ok: false, error: 'This room is full.' };
+    if (open === undefined) return this.takeOver(connected, name);
     const typed = cleanPlayerName(name ?? '');
     if (typed) {
       const taken = this.data.config.seats.some(
@@ -229,7 +237,7 @@ export class RoomCore {
   private joinLobby(token: string | undefined, name: string | undefined, now: number): Result<{ seat: number; token: string }> {
     const lobby = this.data.lobby!;
     this.data.lastActiveAt = now;
-    if (lobby.started) return { ok: false, error: 'The game has started. Ask the host for the room code.' };
+    this.data.lastManualAt = now;
     const open = this.waitingFor()[0];
     if (open === undefined) return { ok: false, error: 'This room is full.' };
     const typed = cleanPlayerName(name ?? '');
@@ -240,6 +248,55 @@ export class RoomCore {
     const newToken = generateToken();
     this.data.tokens[newToken] = open;
     return { ok: true, seat: open, token: newToken };
+  }
+
+  /**
+   * A new player (invited by the room code) takes the place of a player who disconnected.
+   * Only a human whose connection is closed can be replaced, and only once the game is on.
+   */
+  private takeOver(connected: readonly string[] | undefined, name: string | undefined): Result<{ seat: number; token: string }> {
+    const full: Result<{ seat: number; token: string }> = { ok: false, error: 'This room is full.' };
+    if (!connected || this.data.game.phase === 'GAME_OVER') return full;
+    const online = new Set(connected.map((t) => this.data.tokens[t]).filter((p) => p !== undefined));
+    const player = [...new Set(Object.values(this.data.tokens))].find((p) => !online.has(p));
+    if (player === undefined) return full;
+    const seat = this.seatOfPlayer(player);
+    if (seat === undefined) return full;
+    const typed = cleanPlayerName(name ?? '');
+    const lobby = this.data.lobby;
+    const label = typed || `Player ${player + 1}`;
+    const clash = this.data.config.seats.some((s) => s.seat !== seat && s.name.toLowerCase() === label.toLowerCase());
+    if (typed && clash) return { ok: false, error: 'That name is already taken in this room. Pick another.' };
+    for (const t of Object.keys(this.data.tokens)) if (this.data.tokens[t] === player) delete this.data.tokens[t];
+    const newToken = generateToken();
+    this.data.tokens[newToken] = player;
+    if (lobby) lobby.names[player] = label;
+    if (!this.data.config.teamMode) this.setSeatName(seat, label);
+    this.data.lastManualAt = Date.now();
+    return { ok: true, seat, token: newToken };
+  }
+
+  /** Human seats whose player has left (their connection is closed). Only once the game is on. */
+  offlineSeats(connected: readonly string[]): number[] {
+    if (this.data.lobby && !this.data.lobby.started) return [];
+    if (this.waitingFor().length > 0) return [];
+    const online = new Set(this.seatsOnline(connected));
+    return this.claimedSeats().filter((s) => !online.has(s) && this.data.config.seats[s]?.kind === 'human');
+  }
+
+  /** True when fewer than two seats (people online, plus bots) can play, so the game must wait for an invited player. */
+  stalled(connected: readonly string[]): boolean {
+    if (this.data.game.phase === 'GAME_OVER') return false;
+    const off = this.offlineSeats(connected);
+    if (!off.length) return false;
+    return this.data.config.seats.length - off.length < 2;
+  }
+
+  /** True when the seat to play is an absent human and enough players remain to carry on. */
+  private absentTurn(connected: readonly string[] | undefined): boolean {
+    if (!connected) return false;
+    const off = this.offlineSeats(connected);
+    return off.includes(this.data.game.currentSeat) && !this.stalled(connected);
   }
 
   private setSeatName(seat: number, name: string): void {
@@ -290,6 +347,7 @@ export class RoomCore {
     this.data.config = config;
     this.data.game = createGame(config);
     this.data.lastActiveAt = now;
+    this.data.lastManualAt = now;
     return { ok: true };
   }
 
@@ -328,6 +386,7 @@ export class RoomCore {
     if (seat === undefined) return { ok: false, error: 'Join the room before asking for a rematch.' };
     if (this.data.game.phase !== 'GAME_OVER') return { ok: false, error: 'The game is not over yet.' };
     this.data.lastActiveAt = now;
+    this.data.lastManualAt = now;
     this.data.rematch = [...new Set([...(this.data.rematch ?? []), seat])];
     return { ok: true, restarted: this.settleRematch(connected) };
   }
@@ -335,6 +394,31 @@ export class RoomCore {
   /** A player left the room: if everyone who stayed has already voted, the rematch starts. */
   rematchAfterLeave(connected: readonly string[]): boolean {
     return this.settleRematch(connected);
+  }
+
+  /** Someone did something (chat, a reaction, joining): the room is not inactive. */
+  touch(now: number = Date.now()): void {
+    this.data.lastManualAt = now;
+  }
+
+  /** True while a game is being played (everyone has joined, and it is not over). */
+  private inGame(): boolean {
+    if (this.data.lobby && !this.data.lobby.started) return false;
+    return this.waitingFor().length === 0 && this.data.game.phase !== 'GAME_OVER';
+  }
+
+  /** When this room should be closed if nothing happens before then. */
+  expiryAt(): number {
+    if (this.inGame()) {
+      const since = this.data.lastManualAt ?? this.data.lastActiveAt;
+      return since + (this.data.game.paused ? PAUSED_MAX_MS : INACTIVE_MS);
+    }
+    return this.data.lastActiveAt + LONG_IDLE_MS;
+  }
+
+  /** Why the room is closing now, for the players. */
+  closingReason(): string {
+    return this.inGame() ? 'The room was closed after 2 minutes of inactivity.' : 'The room expired.';
   }
 
   actionFor(token: string | undefined, expectedVersion: number, action: ClientAction, now: number = Date.now()): Result {
@@ -353,26 +437,43 @@ export class RoomCore {
     if (action.type === 'TEST_FINISH_COIN') {
       return { ok: false, error: 'Test actions are not available in online games.' };
     }
+    // Team Up: the team's members take turns, so only the member whose turn it is may play it.
+    const game = this.data.game;
+    const seatCfg = this.data.config.seats[seat];
+    if (this.data.config.teamMode && seatCfg?.memberIds && seatCfg.memberIds.length > 1 && game.currentSeat === seat && (action.type === 'THROW' || action.type === 'MOVE' || action.type === 'ENTER')) {
+      const idx = activeMemberIndex(seatCfg, game.teamTurns, seat);
+      if (player !== seatCfg.memberIds[idx]) {
+        return { ok: false, error: `It is ${seatCfg.members?.[idx] ?? 'your teammate'}'s turn.` };
+      }
+    }
     const authoritative: ClientAction =
-      action.type === 'THROW' ? { type: 'THROW', source: { kind: 'seeds', faces: rollSeeds() } } : action;
+      action.type === 'THROW' ? { type: 'THROW', source: { kind: 'seeds', faces: rollSeeds() }, ...(action.auto === true ? { auto: true } : {}) } : action;
     const result = applyAction(this.data.game, { ...authoritative, seat });
     if (!result.ok) return { ok: false, error: result.error };
     this.data.game = result.state;
+    // The game throwing for an absent player does not count as someone being there.
+    if (!(action.type === 'THROW' && action.auto === true)) this.data.lastManualAt = now;
     return { ok: true };
   }
 
   /** True when the server should play a bot turn now. */
-  needsBotStep(): boolean {
+  needsBotStep(connected?: readonly string[]): boolean {
     if (this.data.lobby && !this.data.lobby.started) return false;
+    if (this.data.game.paused) return false;
     if (this.waitingFor().length > 0) return false;
     const game = this.data.game;
     if (game.phase !== 'AWAIT_THROW' && game.phase !== 'AWAIT_MOVE') return false;
-    return this.data.config.seats[game.currentSeat]?.kind === 'bot';
+    return this.data.config.seats[game.currentSeat]?.kind === 'bot' || this.absentTurn(connected);
+  }
+
+  /** True when the next step is for a player who left (it waits a little for them to come back). */
+  nextStepIsAbsent(connected: readonly string[]): boolean {
+    return this.data.config.seats[this.data.game.currentSeat]?.kind !== 'bot' && this.absentTurn(connected);
   }
 
   /** Plays one bot action through the same engine as humans. */
-  botStep(now: number = Date.now()): boolean {
-    if (!this.needsBotStep()) return false;
+  botStep(now: number = Date.now(), connected?: readonly string[]): boolean {
+    if (!this.needsBotStep(connected)) return false;
     const game = this.data.game;
     const seat = game.currentSeat;
     if (game.phase === 'AWAIT_THROW') {
